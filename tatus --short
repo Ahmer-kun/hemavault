@@ -1,0 +1,33 @@
+warning: in the working copy of 'apps/api/src/app.module.ts', LF will be replaced by CRLF the next time Git touches it
+[1mdiff --git a/apps/api/src/app.module.ts b/apps/api/src/app.module.ts[m
+[1mindex 9b8fe4c..a12a03a 100644[m
+[1m--- a/apps/api/src/app.module.ts[m
+[1m+++ b/apps/api/src/app.module.ts[m
+[36m@@ -26,6 +26,7 @@[m [mimport { RequestsModule } from './modules/requests/requests.module';[m
+ import { IssuanceModule } from './modules/issuance/issuance.module';[m
+ import { NotificationsModule } from './modules/notifications/notifications.module';[m
+ import { TransfersModule } from './modules/transfers/transfers.module';[m
+[32m+[m[32mimport { ReportingModule } from './modules/reporting/reporting.module';[m
+ [m
+ @Module({[m
+   imports: [[m
+[36m@@ -53,6 +54,7 @@[m [mimport { TransfersModule } from './modules/transfers/transfers.module';[m
+     RequestsModule,[m
+     NotificationsModule,[m
+     TransfersModule,[m
+[32m+[m[32m    ReportingModule,[m
+   ],[m
+   providers: [[m
+     { provide: APP_FILTER, useClass: AllExceptionsFilter },[m
+[36m@@ -76,8 +78,6 @@[m [mimport { TransfersModule } from './modules/transfers/transfers.module';[m
+ })[m
+ export class AppModule implements NestModule {[m
+   configure(consumer: MiddlewareConsumer): void {[m
+[31m-    consumer[m
+[31m-      .apply(requestIdMiddleware, cookieParser())[m
+[31m-      .forRoutes('*');[m
+[32m+[m[32m    consumer.apply(requestIdMiddleware, cookieParser()).forRoutes('*');[m
+   }[m
+[31m-}[m
+\ No newline at end of file[m
+[32m+[m[32m}[m

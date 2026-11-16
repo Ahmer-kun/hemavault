@@ -127,13 +127,13 @@ Verified findings (2026-09-21):
 
 ## Phase 7 — Analytics + Reporting
 
-- [ ] Inventory dashboard implemented.
-- [ ] Donation metrics implemented.
-- [ ] Request metrics implemented.
-- [ ] Fulfillment/response metrics implemented.
-- [ ] Expiration/forecasting views implemented where appropriate.
-- [ ] Reports/export implemented.
-- [ ] Analytics access controls implemented.
+- [x] Inventory dashboard implemented. (Steps 7.1–7.2: `GET /api/v1/analytics/inventory` and `GET /api/v1/analytics/summary` derive state counts from `BloodComponentUnit.state`, a component-type breakdown, active reservation claims from `ReservationItem.isActive`, and a 30-day expiration snapshot. No analytics tables; every figure comes from authoritative transactional rows.)
+- [x] Donation metrics implemented. (Step 7.3: `GET /api/v1/analytics/donations` and the donations block in `summary` expose totals, recorded volume (null-safe), state/release/rejection counts, collection rate, blood-group distribution, and Monday-based weekly trends.)
+- [x] Request metrics implemented. (Step 7.4: `GET /api/v1/analytics/requests` and `summary` expose status/urgency distributions, emergency escalations, and UTC average submitted→approved hours, all time-filtered on `createdAt`.)
+- [x] Fulfillment/response metrics implemented. (Step 7.5: `GET /api/v1/analytics/fulfillment` and `summary` expose issuance status counts with de-duplicated confirmed/cancelled units, confirmation rate, and transfer status counts scoped to source or destination.)
+- [x] Expiration/forecasting views implemented where appropriate. (Step 7.6: deterministic only — `GET /api/v1/analytics/expiring` is a bounded, paginated `expiresAt` window over `AVAILABLE`/`QUARANTINED` units. No statistical forecasting, invented shelf life, or clinical thresholds — ADR-050.)
+- [x] Reports/export implemented. (Step 7.7: five PII-minimised CSV exports at `GET /api/v1/reports/{donations,inventory,requests,issuances,transfers}` with UTC inclusive dates, 30-day default, 366-day maximum, 10,000-row cap, RFC 4180 quoting, CRLF, formula-injection neutralisation, `Cache-Control: no-store`, `X-Report-Row-Count`, and a `REPORT_EXPORTED` audit event — ADR-050.)
+- [x] Analytics access controls implemented. (Step 7.8: `report.read` gates analytics and `report.export` gates exports using the existing permission catalogue; facility scope is derived from the actor's report permissions, global actors see all facilities, out-of-scope `facilityId` filters are masked as 404, unauthenticated requests get 401, and actors without the permission get 403 — ADR-050.)
 
 ## Phase 8 — UX + Accessibility + Responsive Design
 
@@ -673,4 +673,19 @@ Verification commands: npm run typecheck; npm run lint; npm run build; docker co
 Result: typecheck/lint/build pass both workspaces. Postgres healthy (docker). Prisma generate/validate/migrate deploy/seed all pass. Tests: api 9/9 (5 unit + 4 e2e against live DB), web 2/2, all passing. Runtime verified: /health/live 200 {status:ok} + X-Request-ID; /health/ready 200 {status:ok, checks.database:up}; /api/v1/meta 200 envelope with meta.requestId; /docs 200; unknown route 404 {error:{code:NOT_FOUND,...}} with requestId. Docker images blood-ops-api:phase0 and blood-ops-web:phase0 build; containerized API boots and serves /health/ready {database:up} against compose Postgres.
 Known limitations: (1) npm audit remains 3 high findings, all one advisory (GHSA-ggr8-5vv4-36mx deepmerge-ts <8.0.0) reachable only through prisma CLI's @prisma/config on the dev toolchain; CVSS 0.0, dev-only config-merge stack exhaustion, no production exposure; fix requires prisma 8 line; revisit in Phase 9 hardening. eslint 9.39.5 deprecation warning noted. (2) & vitest 4 + esbuild emit no design:paramtypes, so Nest DI in tests requires unplugin-swc (installed) — swc.vite() is config, not a runtime dependency. (3) Docker image size 956MB (node:22-alpine full runtime incl. prisma engines) — optimization optional for later. (4) Empty Phase 0 schema: init migration is an empty baseline created manually (prisma migrate dev creates none for no-model schemas). (5) First compose start required Docker Desktop to be launched; documented.
 Decision/ADR reference: ADR-023 (workspace/toolchain), ADR-024 (API envelope + DI-in-tests via SWC).
+```
+
+### Phase 7 entry
+
+```text
+Date: 2026-11-13
+Phase: Phase 7 (Analytics + Reporting, Steps 7.1–7.8)
+Scope implemented (backend/API): new apps/api/src/modules/reporting/** (domain metric contracts, date-range + CSV helpers, structured errors, AnalyticsService / ReportingScopeService / ReportingService, DTOs, AnalyticsController, ReportsController, ReportingModule); apps/api/src/app.module.ts wiring; apps/api/test/analytics-reporting.e2e-spec.ts; 8 reporting unit spec files. Existing `report.read` / `report.export` catalogue permissions reused; no schema or migration changes.
+Endpoints: GET /api/v1/analytics/{summary,inventory,donations,requests,fulfillment,expiring}; GET /api/v1/reports/{donations,inventory,requests,issuances,transfers} (CSV).
+Analytics safety: read-only aggregate queries over existing models (Donation, BloodRequest/BloodRequestLine, Issuance/IssuanceItem, Transfer, BloodComponentUnit, ReservationItem); facility scope comes from the actor's report permissions and is applied to every query; global actors see all; out-of-scope facility filters are masked as REPORT_SCOPE_NOT_FOUND (404) without leaking existence; date filters are inclusive UTC boundaries with a 30-day default and hard 366-day maximum, and invalid/reversed/empty/oversized ranges are rejected as REPORT_DATE_RANGE_INVALID (400).
+Export safety: CSV only; PII-minimised columns (no donor name/email, patient reference, notes, destination reference, or free-text reason); 10,000-row cap enforced by fetching MAX+1 and returning REPORT_EXPORT_TOO_LARGE (422); RFC 4180 quoting; CRLF; leading-glyph formula-injection neutralisation; text/csv; charset=utf-8, attachment filename, Cache-Control: no-store, X-Report-Row-Count; one REPORT_EXPORTED audit event per export with dataset/rowCount/range metadata plus requestId, IP, and userAgent attribution, and no PII. Reports controller throttled at 30 requests/minute.
+Tests (isolated PostgreSQL localhost:5433/hemavault_test; container hemavault-test-db postgres:16 healthy): reporting unit 42/42 across 8 files; analytics-reporting e2e 24/24 (401/403, facility/org isolation, global auditor scope, exact aggregates, inclusive UTC day filtering, invalid/reversed/oversized/empty ranges, expiring pagination bounds, read-only row-count checks, all five CSV contracts, formula injection, PII absence, empty dataset, audit events). Full regression: unit 36 files / 251 tests, e2e 13 files / 192 tests, 0 failed. Gates: npx prisma validate clean; npx prisma migrate status reports 9 migrations and schema up to date; npm run typecheck --workspace @blood-ops/api clean; nest build success; web tsc --noEmit + vite build success.
+Lint/format: all Phase 7 files plus app.module.ts and the new e2e suite pass targeted eslint and Prettier. Full-repo `npm run lint` still reports 132 pre-existing errors and `npm run format:check` still reports pre-existing drift (including dist/) outside Phase 7 — unchanged by this phase.
+Known limitations: analytics are on-demand aggregates (no snapshot/caching layer); exports are buffered CSV rather than streamed; the expiring view is deterministic only; no operator dashboard UI (Phase 8); reporting permissions are global-or-facility, not organization-scoped roles. No Supabase deployment and no commits/pushes were performed.
+Decision/ADR reference: ADR-050.
 ```

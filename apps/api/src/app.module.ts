@@ -26,6 +26,7 @@ import { RequestsModule } from './modules/requests/requests.module';
 import { IssuanceModule } from './modules/issuance/issuance.module';
 import { NotificationsModule } from './modules/notifications/notifications.module';
 import { TransfersModule } from './modules/transfers/transfers.module';
+import { ReportingModule } from './modules/reporting/reporting.module';
 
 @Module({
   imports: [
@@ -53,6 +54,7 @@ import { TransfersModule } from './modules/transfers/transfers.module';
     RequestsModule,
     NotificationsModule,
     TransfersModule,
+    ReportingModule,
   ],
   providers: [
     { provide: APP_FILTER, useClass: AllExceptionsFilter },
@@ -76,8 +78,6 @@ import { TransfersModule } from './modules/transfers/transfers.module';
 })
 export class AppModule implements NestModule {
   configure(consumer: MiddlewareConsumer): void {
-    consumer
-      .apply(requestIdMiddleware, cookieParser())
-      .forRoutes('*');
+    consumer.apply(requestIdMiddleware, cookieParser()).forRoutes('*');
   }
 }
