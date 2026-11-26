@@ -29,12 +29,22 @@ function rule(overrides: Partial<CompatibilityRuleInput>): CompatibilityRuleInpu
 
 describe('evaluateCompatibility (technical rule evaluation, NON-CLINICAL fixture data)', () => {
   it('returns INCOMPATIBLE when no rule matches', () => {
-    expect(evaluateCompatibility([], line, donor)).toEqual({ status: 'INCOMPATIBLE', ruleId: null });
+    expect(evaluateCompatibility([], line, donor)).toEqual({
+      status: 'INCOMPATIBLE',
+      ruleId: null,
+    });
   });
 
   it('matches a specific compatible rule', () => {
     const result = evaluateCompatibility(
-      [rule({ id: 'ok', recipientBloodGroup: BloodGroup.A_POS, donorBloodGroup: BloodGroup.A_POS, isCompatible: true })],
+      [
+        rule({
+          id: 'ok',
+          recipientBloodGroup: BloodGroup.A_POS,
+          donorBloodGroup: BloodGroup.A_POS,
+          isCompatible: true,
+        }),
+      ],
       line,
       donor,
     );

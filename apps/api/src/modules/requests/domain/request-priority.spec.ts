@@ -18,7 +18,9 @@ describe('request priority and emergency escalation rules', () => {
   it('ranks urgency from NORMAL to CRITICAL', () => {
     expect(urgencyRank(RequestUrgency.NORMAL)).toBeLessThan(urgencyRank(RequestUrgency.URGENT));
     expect(urgencyRank(RequestUrgency.URGENT)).toBeLessThan(urgencyRank(RequestUrgency.EMERGENCY));
-    expect(urgencyRank(RequestUrgency.EMERGENCY)).toBeLessThan(urgencyRank(RequestUrgency.CRITICAL));
+    expect(urgencyRank(RequestUrgency.EMERGENCY)).toBeLessThan(
+      urgencyRank(RequestUrgency.CRITICAL),
+    );
   });
 
   it('sets an escalation timestamp on create for emergency/critical only', () => {
@@ -28,7 +30,9 @@ describe('request priority and emergency escalation rules', () => {
       escalated: false,
       deescalated: false,
     });
-    expect(resolveEmergencyEscalation(RequestUrgency.URGENT, null, now).emergencyEscalatedAt).toBeNull();
+    expect(
+      resolveEmergencyEscalation(RequestUrgency.URGENT, null, now).emergencyEscalatedAt,
+    ).toBeNull();
     expect(resolveEmergencyEscalation(RequestUrgency.EMERGENCY, null, now)).toEqual({
       emergencyEscalatedAt: now,
       escalated: true,

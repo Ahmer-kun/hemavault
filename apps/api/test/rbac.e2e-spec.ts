@@ -50,7 +50,9 @@ describe('RBAC, organizations, and facilities (e2e)', () => {
 
   afterAll(async () => {
     const orgWhere = orgCodes.length ? `"code" IN ('${orgCodes.join("','")}')` : 'FALSE';
-    const facilityWhere = facilityCodes.length ? `"code" IN ('${facilityCodes.join("','")}')` : 'FALSE';
+    const facilityWhere = facilityCodes.length
+      ? `"code" IN ('${facilityCodes.join("','")}')`
+      : 'FALSE';
     await prisma.$executeRawUnsafe(
       `DELETE FROM "AuditEvent" WHERE "actorUserId" IN (SELECT "id" FROM "User" WHERE "email" LIKE '%@${EMAIL_DOMAIN}');`,
     );
@@ -609,6 +611,43 @@ describe('RBAC, organizations, and facilities (e2e)', () => {
         .set('x-csrf-token', superAdminAuth.csrf)
         .expect(409);
       expect(lastSuperAdmin.body.error.code).toBe('LAST_SUPER_ADMIN');
+    });
+
+    it('does not let a platform admin grant or revoke super-admin authority', async () => {
+      const admin = { email: makeEmail('platform-admin'), id: '' };
+      admin.id = await verifiedUser(admin.email);
+      await promoteGlobal(admin.id, 'PLATFORM_ADMIN');
+      const adminAuth = await login(admin.email);
+
+      const selfPromotion = await request(app.getHttpServer())
+        .post(`/api/v1/users/${admin.id}/roles`)
+        .set('Cookie', adminAuth.cookie)
+        .set('x-csrf-token', adminAuth.csrf)
+        .send({ role: 'PLATFORM_SUPER_ADMIN' })
+        .expect(403);
+      expect(selfPromotion.body.error.code).toBe('ROLE_AUTHORITY_INSUFFICIENT');
+
+      const otherPromotion = await request(app.getHttpServer())
+        .post(`/api/v1/users/${superAdmin.id}/roles`)
+        .set('Cookie', adminAuth.cookie)
+        .set('x-csrf-token', adminAuth.csrf)
+        .send({ role: 'PLATFORM_SUPER_ADMIN' })
+        .expect(403);
+      expect(otherPromotion.body.error.code).toBe('ROLE_AUTHORITY_INSUFFICIENT');
+
+      const revokeSuperAdmin = await request(app.getHttpServer())
+        .delete(`/api/v1/users/${superAdmin.id}/roles/PLATFORM_SUPER_ADMIN`)
+        .set('Cookie', adminAuth.cookie)
+        .set('x-csrf-token', adminAuth.csrf)
+        .expect(403);
+      expect(revokeSuperAdmin.body.error.code).toBe('ROLE_AUTHORITY_INSUFFICIENT');
+
+      const me = await request(app.getHttpServer())
+        .get('/api/v1/users/me')
+        .set('Cookie', adminAuth.cookie)
+        .expect(200);
+      expect(me.body.data.globalRoles).toContain('PLATFORM_ADMIN');
+      expect(me.body.data.globalRoles).not.toContain('PLATFORM_SUPER_ADMIN');
     });
   });
 

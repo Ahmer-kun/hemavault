@@ -79,6 +79,14 @@ Role names are implementation defaults and can be changed through an ADR.
 - `request.cancel`
 - `request.fulfill`
 
+### Issuance
+
+- `issuance.receive`
+
+Receipt authorization is evaluated at the issuance's `destinationFacilityId` (or globally). Source-facility
+staff can stage, confirm, and cancel issuances through `inventory.issue` / `request.fulfill`, but those
+permissions alone do not authorize destination receipt (ADR-059).
+
 ### Transfers
 
 - `transfer.create`
@@ -105,7 +113,7 @@ Role names are implementation defaults and can be changed through an ADR.
 | Platform Admin | Global | User/org/facility/report/audit management |
 | Facility Manager | Assigned facility | Facility staff, inventory, operational workflows |
 | Lab Staff | Assigned lab | Donation processing, screening, inventory, request fulfillment |
-| Hospital Staff | Assigned hospital | Requests, visibility into own hospital activity, receive/acknowledge issues/transfers |
+| Hospital Staff | Assigned hospital | Requests, visibility into own hospital activity, destination receipt for issues and transfers |
 | Donor | Own profile | Own profile, appointments, own history, notifications |
 | Auditor | Assigned/global based on policy | Read-only audit/report access |
 

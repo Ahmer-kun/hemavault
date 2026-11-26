@@ -7,6 +7,7 @@ import { CurrentActor, RequireAnywhere } from '../../rbac/presentation/permissio
 import { IssuanceService } from '../application/issuance.service';
 import { CreateIssuanceDto } from '../dto/create-issuance.dto';
 import { CancelIssuanceDto } from '../dto/cancel-issuance.dto';
+import { ReceiveIssuanceDto } from '../dto/receive-issuance.dto';
 
 interface Envelope<T> {
   data: T;
@@ -41,6 +42,8 @@ export class IssuancesController {
       {
         items: dto.items,
         idempotencyKey: dto.idempotencyKey ?? null,
+        destinationFacilityId: dto.destinationFacilityId ?? null,
+        destinationReference: dto.destinationReference?.trim() || null,
       },
       ctx(req),
     );
@@ -82,6 +85,28 @@ export class IssuancesController {
     return { data, meta: { requestId: req.requestId } };
   }
 
+  @Post('issuances/:issuanceId/receive')
+  @RequireAnywhere('issuance.receive')
+  @UseGuards(CsrfGuard)
+  @HttpCode(200)
+  async receive(
+    @CurrentActor() actor: ActorContext,
+    @Param('issuanceId', UUIDParamPipe) issuanceId: string,
+    @Body() dto: ReceiveIssuanceDto,
+    @Req() req: AuthenticatedRequest,
+  ): Promise<Envelope<unknown>> {
+    const data = await this.issuance.receive(
+      actor,
+      issuanceId,
+      {
+        receiptReference: dto?.receiptReference?.trim() || null,
+        idempotencyKey: dto?.idempotencyKey ?? null,
+      },
+      ctx(req),
+    );
+    return { data, meta: { requestId: req.requestId } };
+  }
+
   @Post('issuances/:issuanceId/cancel')
   @RequireAnywhere(['inventory.issue', 'request.fulfill'], true)
   @UseGuards(CsrfGuard)
@@ -92,7 +117,12 @@ export class IssuancesController {
     @Body() dto: CancelIssuanceDto,
     @Req() req: AuthenticatedRequest,
   ): Promise<Envelope<unknown>> {
-    const data = await this.issuance.cancel(actor, issuanceId, dto?.reason?.trim() || null, ctx(req));
+    const data = await this.issuance.cancel(
+      actor,
+      issuanceId,
+      dto?.reason?.trim() || null,
+      ctx(req),
+    );
     return { data, meta: { requestId: req.requestId } };
   }
 }

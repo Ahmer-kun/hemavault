@@ -27,13 +27,26 @@ export interface CampaignPage {
   offset: number;
 }
 
+/** Minimal locked projection used to re-check booking gates inside a transaction. */
+export interface LockedBookingCampaign {
+  id: string;
+  status: CampaignStatus;
+  capacity: number | null;
+  startsAt: Date;
+  endsAt: Date;
+}
+
 @Injectable()
 export class CampaignRepository {
   constructor(private readonly prisma: PrismaService) {}
 
-  async findActiveFacility(
-    facilityId: string,
-  ): Promise<{ id: string; organizationId: string; status: string; name: string; code: string } | null> {
+  async findActiveFacility(facilityId: string): Promise<{
+    id: string;
+    organizationId: string;
+    status: string;
+    name: string;
+    code: string;
+  } | null> {
     return this.prisma.facility.findUnique({
       where: { id: facilityId },
       select: { id: true, organizationId: true, status: true, name: true, code: true },
@@ -70,9 +83,7 @@ export class CampaignRepository {
     return this.prisma.bloodDrive.findUnique({ where: { id } });
   }
 
-  async findByIdWithFacility(
-    id: string,
-  ): Promise<
+  async findByIdWithFacility(id: string): Promise<
     | (BloodDrive & {
         facility: { id: string; name: string; code: string; organizationId: string };
         _count: { registrations: number };
@@ -138,7 +149,52 @@ export class CampaignRepository {
     });
   }
 
-  async findRegistration(campaignId: string, donorProfileId: string): Promise<CampaignRegistration | null> {
+  /**
+   * Locks the campaign row for the duration of the caller's transaction so the
+   * capacity check and registration insert cannot interleave with another
+   * booking for the same campaign.
+   */
+  async lockForBooking(
+    tx: Prisma.TransactionClient,
+    campaignId: string,
+  ): Promise<LockedBookingCampaign | null> {
+    const rows = await tx.$queryRaw<
+      Array<{
+        id: string;
+        status: CampaignStatus;
+        capacity: number | null;
+        startsAt: Date;
+        endsAt: Date;
+      }>
+    >(
+      Prisma.sql`SELECT id, status, capacity, "startsAt", "endsAt" FROM "BloodDrive" WHERE id = ${campaignId} FOR UPDATE`,
+    );
+    return rows[0] ?? null;
+  }
+
+  async countActiveRegistrationsInTx(
+    tx: Prisma.TransactionClient,
+    campaignId: string,
+  ): Promise<number> {
+    return tx.campaignRegistration.count({
+      where: { campaignId, status: { not: 'CANCELLED' } },
+    });
+  }
+
+  async findRegistrationInTx(
+    tx: Prisma.TransactionClient,
+    campaignId: string,
+    donorProfileId: string,
+  ): Promise<CampaignRegistration | null> {
+    return tx.campaignRegistration.findUnique({
+      where: { campaignId_donorProfileId: { campaignId, donorProfileId } },
+    });
+  }
+
+  async findRegistration(
+    campaignId: string,
+    donorProfileId: string,
+  ): Promise<CampaignRegistration | null> {
     return this.prisma.campaignRegistration.findUnique({
       where: { campaignId_donorProfileId: { campaignId, donorProfileId } },
     });
@@ -154,6 +210,23 @@ export class CampaignRepository {
     registeredById: string;
   }): Promise<CampaignRegistration> {
     return this.prisma.campaignRegistration.create({
+      data: {
+        campaignId: data.campaignId,
+        donorProfileId: data.donorProfileId,
+        registeredById: data.registeredById,
+      },
+    });
+  }
+
+  async createRegistrationInTx(
+    tx: Prisma.TransactionClient,
+    data: {
+      campaignId: string;
+      donorProfileId: string;
+      registeredById: string;
+    },
+  ): Promise<CampaignRegistration> {
+    return tx.campaignRegistration.create({
       data: {
         campaignId: data.campaignId,
         donorProfileId: data.donorProfileId,

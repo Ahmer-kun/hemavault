@@ -97,6 +97,24 @@ ACTIVE
   └─→ EXPIRED
 ```
 
+## Issuance
+
+```text
+CREATED
+  ├─→ CONFIRMED
+  └─→ CANCELLED
+
+CONFIRMED
+  └─→ RECEIVED_BY_DESTINATION
+```
+
+`CONFIRM` requires an internal destination facility and is the only point that changes unit state
+(`RESERVED` → `ISSUED`) and ledger counters. `RECEIVE` is an authorized destination acknowledgement that
+moves each unit `ISSUED` → `RECEIVED_BY_DESTINATION`, records an `ISSUANCE_RECEIVED` movement, and is
+idempotent. `RECEIVED_BY_DESTINATION` and `CANCELLED` are terminal. Issuance receipt is deliberately
+separate from the transfer lifecycle below: there is no bridge between them, and issued units never
+return to `AVAILABLE` through either receipt path (ADR-059).
+
 ## Transfer
 
 ```text

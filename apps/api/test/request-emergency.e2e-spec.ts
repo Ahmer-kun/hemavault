@@ -4,12 +4,7 @@ import { INestApplication } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import request from 'supertest';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import {
-  BloodGroup,
-  OrganizationStatus,
-  RequestUrgency,
-  UnitState,
-} from '@prisma/client';
+import { BloodGroup, OrganizationStatus, RequestUrgency, UnitState } from '@prisma/client';
 import { AppModule } from '../src/app.module';
 import { PrismaService } from '../src/common/database/prisma.service';
 import { EMAIL_PROVIDER, EmailProvider } from '../src/modules/auth/infrastructure/email-provider';
@@ -139,10 +134,7 @@ describe('Emergency request workflow (e2e, NON-CLINICAL fixtures)', () => {
     return id;
   }
 
-  function createAs(
-    auth: Credentials,
-    body: Record<string, unknown>,
-  ): request.Test {
+  function createAs(auth: Credentials, body: Record<string, unknown>): request.Test {
     return request(app.getHttpServer())
       .post('/api/v1/requests')
       .set('Cookie', auth.cookie)
@@ -166,9 +158,7 @@ describe('Emergency request workflow (e2e, NON-CLINICAL fixtures)', () => {
       lines: [
         {
           componentTypeId,
-          ...(options.bloodGroupRequired
-            ? { bloodGroupRequired: options.bloodGroupRequired }
-            : {}),
+          ...(options.bloodGroupRequired ? { bloodGroupRequired: options.bloodGroupRequired } : {}),
           quantityRequested: 1,
         },
       ],
@@ -251,7 +241,9 @@ describe('Emergency request workflow (e2e, NON-CLINICAL fixtures)', () => {
     const donationId = facilityId === facilityAId ? donationAId : donationBId;
     const unit = await prisma.bloodComponentUnit.create({
       data: {
-        publicCode: `IUN-${stamp}-${Math.random().toString(36).slice(2, 8)}`.toUpperCase().slice(0, 20),
+        publicCode: `IUN-${stamp}-${Math.random().toString(36).slice(2, 8)}`
+          .toUpperCase()
+          .slice(0, 20),
         donationId,
         componentTypeId,
         facilityId,
@@ -277,9 +269,21 @@ describe('Emergency request workflow (e2e, NON-CLINICAL fixtures)', () => {
       .send({ items: [{ unitId, requestLineId: lineId }] });
   }
 
-  const hospitalA_auth = { get auth() { return creds.get(hospitalA.email)!; } };
-  const managerA_auth = { get auth() { return creds.get(managerA.email)!; } };
-  const managerB_auth = { get auth() { return creds.get(managerB.email)!; } };
+  const hospitalA_auth = {
+    get auth() {
+      return creds.get(hospitalA.email)!;
+    },
+  };
+  const managerA_auth = {
+    get auth() {
+      return creds.get(managerA.email)!;
+    },
+  };
+  const managerB_auth = {
+    get auth() {
+      return creds.get(managerB.email)!;
+    },
+  };
 
   beforeAll(async () => {
     process.env.NODE_ENV = 'test';
@@ -294,7 +298,11 @@ describe('Emergency request workflow (e2e, NON-CLINICAL fixtures)', () => {
     componentTypeId = componentType.id;
 
     const org = await prisma.organization.create({
-      data: { code: `EMR${stamp}`.toUpperCase().slice(0, 10), name: 'Emergency Test Org', status: OrganizationStatus.ACTIVE },
+      data: {
+        code: `EMR${stamp}`.toUpperCase().slice(0, 10),
+        name: 'Emergency Test Org',
+        status: OrganizationStatus.ACTIVE,
+      },
     });
     orgId = org.id;
 
@@ -302,8 +310,14 @@ describe('Emergency request workflow (e2e, NON-CLINICAL fixtures)', () => {
     await promoteGlobal(superId, 'PLATFORM_SUPER_ADMIN');
     superAuth = await login(makeEmail('super'));
 
-    facilityAId = await createActiveFacility(`EMRA${stamp}`.toUpperCase().slice(0, 10), 'Emergency Facility A');
-    facilityBId = await createActiveFacility(`EMRB${stamp}`.toUpperCase().slice(0, 10), 'Emergency Facility B');
+    facilityAId = await createActiveFacility(
+      `EMRA${stamp}`.toUpperCase().slice(0, 10),
+      'Emergency Facility A',
+    );
+    facilityBId = await createActiveFacility(
+      `EMRB${stamp}`.toUpperCase().slice(0, 10),
+      'Emergency Facility B',
+    );
 
     hospitalA.email = makeEmail('hosp-a');
     hospitalA.id = await verifiedUser(hospitalA.email);
@@ -358,7 +372,9 @@ describe('Emergency request workflow (e2e, NON-CLINICAL fixtures)', () => {
     try {
       await prisma.auditEvent.deleteMany({ where: { facilityId: { in: facilityIds } } });
       await prisma.inventoryMovement.deleteMany({ where: { facilityId: { in: facilityIds } } });
-      await prisma.issuanceItem.deleteMany({ where: { issuance: { facilityId: { in: facilityIds } } } });
+      await prisma.issuanceItem.deleteMany({
+        where: { issuance: { facilityId: { in: facilityIds } } },
+      });
       await prisma.issuance.deleteMany({ where: { facilityId: { in: facilityIds } } });
       await prisma.reservationItem.deleteMany({
         where: { reservation: { facilityId: { in: facilityIds } } },
@@ -433,9 +449,10 @@ describe('Emergency request workflow (e2e, NON-CLINICAL fixtures)', () => {
     expect(escalations).toHaveLength(2);
     for (const event of escalations) {
       const stored = event.metadata;
-      const metadata = (
-        typeof stored === 'string' ? JSON.parse(stored) : stored
-      ) as Record<string, unknown>;
+      const metadata = (typeof stored === 'string' ? JSON.parse(stored) : stored) as Record<
+        string,
+        unknown
+      >;
       expect(metadata.alertRequired).toBe(true);
       expect(metadata.notificationDelivery).toBe('DEFERRED_PHASE_6');
       expect(metadata.escalatedAt).toBeTruthy();
@@ -483,13 +500,7 @@ describe('Emergency request workflow (e2e, NON-CLINICAL fixtures)', () => {
     const ids = res.body.data.items
       .filter((row: { facility: { id: string } }) => row.facility.id === facilityBId)
       .map((row: { id: string }) => row.id);
-    expect(ids).toEqual([
-      criticalEarlier.id,
-      criticalLater.id,
-      emergency.id,
-      urgent.id,
-      normal.id,
-    ]);
+    expect(ids).toEqual([criticalEarlier.id, criticalLater.id, emergency.id, urgent.id, normal.id]);
   });
 
   it('supports the emergency lifecycle without bypassing state transitions', async () => {
@@ -541,9 +552,7 @@ describe('Emergency request workflow (e2e, NON-CLINICAL fixtures)', () => {
       urgency: RequestUrgency.CRITICAL,
     });
 
-    await request(app.getHttpServer())
-      .get(`/api/v1/requests/${created.id}`)
-      .expect(401);
+    await request(app.getHttpServer()).get(`/api/v1/requests/${created.id}`).expect(401);
 
     const noPermission = await request(app.getHttpServer())
       .get(`/api/v1/requests/${created.id}`)
@@ -605,7 +614,9 @@ describe('Emergency request workflow (e2e, NON-CLINICAL fixtures)', () => {
     expect(success.status).toBe(201);
     expect(success.body.data.reservation.status).toBe('ACTIVE');
 
-    const reservedUnit = await prisma.bloodComponentUnit.findUnique({ where: { id: eligibleUnit } });
+    const reservedUnit = await prisma.bloodComponentUnit.findUnique({
+      where: { id: eligibleUnit },
+    });
     expect(reservedUnit?.state).toBe(UnitState.RESERVED);
     const requestAfter = await prisma.bloodRequest.findUnique({ where: { id: target.id } });
     expect(requestAfter?.status).toBe('RESERVED');

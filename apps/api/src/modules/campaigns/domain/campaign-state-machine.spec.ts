@@ -65,7 +65,9 @@ describe('registration state machine', () => {
   });
 
   it('exposes only legal target states', () => {
-    expect([...allowedRegistrationTargets('CONFIRMED')].sort()).toEqual(['CANCELLED', 'CHECKED_IN'].sort());
+    expect([...allowedRegistrationTargets('CONFIRMED')].sort()).toEqual(
+      ['CANCELLED', 'CHECKED_IN'].sort(),
+    );
     expect(allowedRegistrationTargets('CANCELLED')).toEqual([]);
   });
 });

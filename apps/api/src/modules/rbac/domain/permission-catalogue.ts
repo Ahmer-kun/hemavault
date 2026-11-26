@@ -7,63 +7,180 @@ export interface PermissionDefinition {
 export const PERMISSION_CATALOGUE: readonly PermissionDefinition[] = [
   // Users
   { code: 'user.read', category: 'users', description: 'List and view platform user records.' },
-  { code: 'user.update', category: 'users', description: 'Update user profile fields managed by staff.' },
-  { code: 'user.deactivate', category: 'users', description: 'Disable or re-enable a user account.' },
-  { code: 'user.manage_roles', category: 'users', description: 'Assign and remove global roles for users.' },
+  {
+    code: 'user.update',
+    category: 'users',
+    description: 'Update user profile fields managed by staff.',
+  },
+  {
+    code: 'user.deactivate',
+    category: 'users',
+    description: 'Disable or re-enable a user account.',
+  },
+  {
+    code: 'user.manage_roles',
+    category: 'users',
+    description: 'Assign and remove global roles for users.',
+  },
   // Organizations / facilities
-  { code: 'organization.read', category: 'organizations', description: 'List and view organizations in scope.' },
-  { code: 'organization.manage', category: 'organizations', description: 'Create and update organizations.' },
-  { code: 'facility.read', category: 'organizations', description: 'List and view facilities in scope.' },
-  { code: 'facility.manage', category: 'organizations', description: 'Create and update facilities in scope.' },
-  { code: 'facility.manage_members', category: 'organizations', description: 'Add and remove facility staff memberships.' },
+  {
+    code: 'organization.read',
+    category: 'organizations',
+    description: 'List and view organizations in scope.',
+  },
+  {
+    code: 'organization.manage',
+    category: 'organizations',
+    description: 'Create and update organizations.',
+  },
+  {
+    code: 'facility.read',
+    category: 'organizations',
+    description: 'List and view facilities in scope.',
+  },
+  {
+    code: 'facility.manage',
+    category: 'organizations',
+    description: 'Create and update facilities in scope.',
+  },
+  {
+    code: 'facility.manage_members',
+    category: 'organizations',
+    description: 'Add and remove facility staff memberships.',
+  },
   // Donors
-  { code: 'donor.self.read', category: 'donors', description: 'Read your own donor profile and history.' },
+  {
+    code: 'donor.self.read',
+    category: 'donors',
+    description: 'Read your own donor profile and history.',
+  },
   { code: 'donor.self.update', category: 'donors', description: 'Update your own donor profile.' },
   { code: 'donor.read', category: 'donors', description: 'View donor records in scope.' },
   { code: 'donor.update', category: 'donors', description: 'Update donor records in scope.' },
-  { code: 'donor.search', category: 'donors', description: 'Search donors within the permitted scope.' },
+  {
+    code: 'donor.search',
+    category: 'donors',
+    description: 'Search donors within the permitted scope.',
+  },
   // Campaigns
-  { code: 'campaign.read', category: 'campaigns', description: 'List and view campaigns in scope.' },
+  {
+    code: 'campaign.read',
+    category: 'campaigns',
+    description: 'List and view campaigns in scope.',
+  },
   { code: 'campaign.create', category: 'campaigns', description: 'Create campaigns.' },
   { code: 'campaign.update', category: 'campaigns', description: 'Update campaigns in scope.' },
-  { code: 'campaign.publish', category: 'campaigns', description: 'Publish a campaign for registration.' },
+  {
+    code: 'campaign.publish',
+    category: 'campaigns',
+    description: 'Publish a campaign for registration.',
+  },
   { code: 'campaign.cancel', category: 'campaigns', description: 'Cancel a campaign.' },
-  { code: 'campaign.manage_registrations', category: 'campaigns', description: 'Manage campaign registrations and check-ins.' },
+  {
+    code: 'campaign.manage_registrations',
+    category: 'campaigns',
+    description: 'Manage campaign registrations and check-ins.',
+  },
   // Donations
   { code: 'donation.read', category: 'donations', description: 'View donation records in scope.' },
   { code: 'donation.create', category: 'donations', description: 'Create donation events.' },
-  { code: 'donation.update', category: 'donations', description: 'Update donation records in scope.' },
-  { code: 'donation.screen', category: 'donations', description: 'Record donation screening results.' },
-  { code: 'donation.release', category: 'donations', description: 'Release a donation to component production.' },
+  {
+    code: 'donation.update',
+    category: 'donations',
+    description: 'Update donation records in scope.',
+  },
+  {
+    code: 'donation.screen',
+    category: 'donations',
+    description: 'Record donation screening results.',
+  },
+  {
+    code: 'donation.release',
+    category: 'donations',
+    description: 'Release a donation to component production.',
+  },
   { code: 'donation.reject', category: 'donations', description: 'Reject a donation.' },
   // Inventory
   { code: 'inventory.read', category: 'inventory', description: 'View inventory units in scope.' },
-  { code: 'inventory.search', category: 'inventory', description: 'Search inventory within the scope.' },
-  { code: 'inventory.move', category: 'inventory', description: 'Move units between storage locations and facilities.' },
+  {
+    code: 'inventory.search',
+    category: 'inventory',
+    description: 'Search inventory within the scope.',
+  },
+  {
+    code: 'inventory.move',
+    category: 'inventory',
+    description: 'Move units between storage locations and facilities.',
+  },
   { code: 'inventory.reserve', category: 'inventory', description: 'Reserve units for a request.' },
-  { code: 'inventory.release_reservation', category: 'inventory', description: 'Release a reservation claim on a unit.' },
-  { code: 'inventory.issue', category: 'inventory', description: 'Issue units to fulfill a request.' },
-  { code: 'inventory.quarantine', category: 'inventory', description: 'Place a unit in quarantine.' },
+  {
+    code: 'inventory.release_reservation',
+    category: 'inventory',
+    description: 'Release a reservation claim on a unit.',
+  },
+  {
+    code: 'inventory.issue',
+    category: 'inventory',
+    description: 'Issue units to fulfill a request.',
+  },
+  {
+    code: 'issuance.receive',
+    category: 'inventory',
+    description: 'Acknowledge handoff receipt of issued units at the destination facility.',
+  },
+  {
+    code: 'inventory.quarantine',
+    category: 'inventory',
+    description: 'Place a unit in quarantine.',
+  },
   { code: 'inventory.discard', category: 'inventory', description: 'Discard a unit.' },
-  { code: 'inventory.reconcile', category: 'inventory', description: 'Run inventory reconciliation adjustments.' },
+  {
+    code: 'inventory.reconcile',
+    category: 'inventory',
+    description: 'Run inventory reconciliation adjustments.',
+  },
   // Requests
-  { code: 'request.self.create', category: 'requests', description: 'Create a request on your own behalf.' },
+  {
+    code: 'request.self.create',
+    category: 'requests',
+    description: 'Create a request on your own behalf.',
+  },
   { code: 'request.read', category: 'requests', description: 'View requests in scope.' },
   { code: 'request.review', category: 'requests', description: 'Review a pending request.' },
-  { code: 'request.approve', category: 'requests', description: 'Approve a request for fulfillment.' },
+  {
+    code: 'request.approve',
+    category: 'requests',
+    description: 'Approve a request for fulfillment.',
+  },
   { code: 'request.reject', category: 'requests', description: 'Reject a request.' },
   { code: 'request.cancel', category: 'requests', description: 'Cancel a request.' },
-  { code: 'request.fulfill', category: 'requests', description: 'Reserve and issue units for a request.' },
+  {
+    code: 'request.fulfill',
+    category: 'requests',
+    description: 'Reserve and issue units for a request.',
+  },
   // Transfers
-  { code: 'transfer.create', category: 'transfers', description: 'Create an inter-facility transfer.' },
+  {
+    code: 'transfer.create',
+    category: 'transfers',
+    description: 'Create an inter-facility transfer.',
+  },
   { code: 'transfer.read', category: 'transfers', description: 'View transfers in scope.' },
   { code: 'transfer.approve', category: 'transfers', description: 'Approve a transfer.' },
   { code: 'transfer.pack', category: 'transfers', description: 'Pack units for dispatch.' },
   { code: 'transfer.dispatch', category: 'transfers', description: 'Dispatch a transfer.' },
-  { code: 'transfer.receive', category: 'transfers', description: 'Receive and reconcile a transfer.' },
+  {
+    code: 'transfer.receive',
+    category: 'transfers',
+    description: 'Receive and reconcile a transfer.',
+  },
   { code: 'transfer.cancel', category: 'transfers', description: 'Cancel a transfer.' },
   // Notifications / reports / audit
-  { code: 'notification.read', category: 'notifications', description: 'Read notifications addressed to you.' },
+  {
+    code: 'notification.read',
+    category: 'notifications',
+    description: 'Read notifications addressed to you.',
+  },
   { code: 'report.read', category: 'reports', description: 'View operational reports in scope.' },
   { code: 'report.export', category: 'reports', description: 'Export operational reports.' },
   { code: 'audit.read', category: 'audit', description: 'View the audit log.' },
@@ -103,7 +220,8 @@ export const ROLE_DEFINITIONS: readonly RoleDefinition[] = [
   {
     code: 'PLATFORM_ADMIN',
     name: 'Platform Admin',
-    description: 'Global role for platform user, organization, facility, reporting, and audit administration.',
+    description:
+      'Global role for platform user, organization, facility, reporting, and audit administration.',
     scope: 'GLOBAL',
     permissions: [
       'user.read',
@@ -168,6 +286,7 @@ export const ROLE_DEFINITIONS: readonly RoleDefinition[] = [
       'inventory.reserve',
       'inventory.release_reservation',
       'inventory.issue',
+      'issuance.receive',
       'inventory.quarantine',
       'inventory.discard',
       'inventory.reconcile',
@@ -192,7 +311,8 @@ export const ROLE_DEFINITIONS: readonly RoleDefinition[] = [
   {
     code: 'LAB_STAFF',
     name: 'Lab Staff',
-    description: 'Facility-scoped donation processing, screening, inventory, and request fulfillment.',
+    description:
+      'Facility-scoped donation processing, screening, inventory, and request fulfillment.',
     scope: 'FACILITY',
     permissions: [
       'facility.read',
@@ -210,6 +330,7 @@ export const ROLE_DEFINITIONS: readonly RoleDefinition[] = [
       'inventory.release_reservation',
       'request.read',
       'request.fulfill',
+      'issuance.receive',
       'transfer.read',
       'transfer.pack',
       'transfer.dispatch',
@@ -227,6 +348,7 @@ export const ROLE_DEFINITIONS: readonly RoleDefinition[] = [
       'request.self.create',
       'request.read',
       'request.cancel',
+      'issuance.receive',
       'transfer.read',
       'transfer.receive',
       'notification.read',
@@ -261,7 +383,9 @@ export const ROLE_DEFINITIONS: readonly RoleDefinition[] = [
   },
 ];
 
-export const ALL_PERMISSION_CODES: readonly PermissionCode[] = PERMISSION_CATALOGUE.map((p) => p.code);
+export const ALL_PERMISSION_CODES: readonly PermissionCode[] = PERMISSION_CATALOGUE.map(
+  (p) => p.code,
+);
 
 export function permissionCodesForRole(role: RoleCode): readonly PermissionCode[] {
   const definition = ROLE_DEFINITIONS.find((r) => r.code === role);
@@ -270,6 +394,20 @@ export function permissionCodesForRole(role: RoleCode): readonly PermissionCode[
 
 export function globalRoles(): readonly RoleCode[] {
   return ROLE_DEFINITIONS.filter((r) => r.scope === 'GLOBAL').map((r) => r.code);
+}
+
+/**
+ * A platform administrator may only grant or revoke roles whose complete permission
+ * set is already held globally. This prevents a lesser global role from escalating
+ * itself to a role with permissions the actor does not possess.
+ */
+export function canManageGlobalRole(
+  actorGlobalPermissions: ReadonlySet<string>,
+  roleCode: RoleCode,
+): boolean {
+  const definition = ROLE_DEFINITIONS.find((r) => r.code === roleCode);
+  if (!definition || definition.scope !== 'GLOBAL') return false;
+  return definition.permissions.every((permission) => actorGlobalPermissions.has(permission));
 }
 
 export function facilityRoles(): readonly RoleCode[] {

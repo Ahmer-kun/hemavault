@@ -2,7 +2,10 @@ import { RuleSetInput } from './matching.types';
 
 export type RuleSetPolicyDecision =
   | { ok: true; ruleSet: RuleSetInput; productionEligible: boolean }
-  | { ok: false; reason: 'MISSING' | 'INACTIVE' | 'AMBIGUOUS' | 'UNAPPROVED' | 'OUTSIDE_EFFECTIVE_WINDOW' };
+  | {
+      ok: false;
+      reason: 'MISSING' | 'INACTIVE' | 'AMBIGUOUS' | 'UNAPPROVED' | 'OUTSIDE_EFFECTIVE_WINDOW';
+    };
 
 export interface RuleSetPolicyOptions {
   /** Only true in test execution. Non-clinical fixtures must never be usable in production. */
@@ -40,7 +43,8 @@ export function selectActiveRuleSet(
     return { ok: false, reason: 'AMBIGUOUS' };
   }
   const ruleSet = active[0]!;
-  const productionEligible = !ruleSet.isNonClinicalFixture && !!(ruleSet.approvedAt || ruleSet.approvedBy);
+  const productionEligible =
+    !ruleSet.isNonClinicalFixture && !!(ruleSet.approvedAt || ruleSet.approvedBy);
   if (ruleSet.isNonClinicalFixture) {
     if (!options.allowNonClinicalFixturesInTest) return { ok: false, reason: 'UNAPPROVED' };
     return { ok: true, ruleSet, productionEligible: false };

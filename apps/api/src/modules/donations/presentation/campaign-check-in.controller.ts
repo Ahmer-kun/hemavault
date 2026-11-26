@@ -3,10 +3,7 @@ import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { CsrfGuard } from '../../auth/presentation/csrf.guard';
 import type { AuthenticatedRequest } from '../../auth/presentation/authenticated-request';
 import type { ActorContext } from '../../rbac/domain/policy';
-import {
-  RequireAnywhere,
-  CurrentActor,
-} from '../../rbac/presentation/permissions.decorators';
+import { RequireAnywhere, CurrentActor } from '../../rbac/presentation/permissions.decorators';
 import {
   CampaignCheckInView,
   DonationService,
@@ -30,7 +27,8 @@ export class CampaignCheckInController {
   @HttpCode(200)
   @ApiBearerAuth()
   @ApiOperation({
-    summary: 'Check in a registered donor at a campaign drive; creates the donation (staff). Idempotent.',
+    summary:
+      'Check in a registered donor at a campaign drive; creates the donation (staff). Idempotent.',
   })
   async checkIn(
     @CurrentActor() actor: ActorContext,

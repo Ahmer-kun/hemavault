@@ -1,21 +1,30 @@
-﻿import { describe, expect, it, vi, beforeEach } from 'vitest';
+﻿import { describe, expect, it, vi, beforeEach, Mock } from 'vitest';
+import { Prisma, UnitState } from '@prisma/client';
+import { PrismaService } from '../../../common/database/prisma.service';
 import { InventoryMovementService } from './inventory-movement.service';
+
+type TransactionCallback = (tx: Prisma.TransactionClient) => Promise<unknown>;
+type TransactionMock = Mock<(callback: TransactionCallback) => Promise<unknown>>;
+
+function runInTransaction(tx: object, callback: TransactionCallback): Promise<unknown> {
+  return callback(tx as unknown as Prisma.TransactionClient);
+}
 
 describe('InventoryMovementService', () => {
   let service: InventoryMovementService;
-  let prisma: any;
+  let prisma: { $transaction: TransactionMock };
 
   beforeEach(() => {
     prisma = {
-      $transaction: vi.fn(async (fn: any) => {
+      $transaction: vi.fn(async (fn: TransactionCallback) => {
         const tx = {
           bloodComponentUnit: { findUnique: vi.fn(), updateMany: vi.fn(), update: vi.fn() },
           inventoryMovement: { create: vi.fn() },
         };
-        return fn(tx);
+        return runInTransaction(tx, fn);
       }),
     };
-    service = new InventoryMovementService(prisma as any);
+    service = new InventoryMovementService(prisma as unknown as PrismaService);
   });
 
   it('records a movement and updates unit state atomically', async () => {
@@ -28,15 +37,20 @@ describe('InventoryMovementService', () => {
         updateMany: vi.fn().mockResolvedValue({ count: 1 }),
       },
       inventoryMovement: {
-        create: vi.fn().mockResolvedValue({ id: 'm1', unitId: 'u1', fromState: 'QUARANTINED', toState: 'AVAILABLE' }),
+        create: vi.fn().mockResolvedValue({
+          id: 'm1',
+          unitId: 'u1',
+          fromState: 'QUARANTINED',
+          toState: 'AVAILABLE',
+        }),
       },
     };
-    prisma.$transaction.mockImplementationOnce(async (fn: any) => fn(tx));
+    prisma.$transaction.mockImplementationOnce(async (fn) => runInTransaction(tx, fn));
 
     const result = await service.recordMovement({
       unitId: 'u1',
-      movementType: 'RELEASED_TO_AVAILABLE' as any,
-      toState: 'AVAILABLE' as any,
+      movementType: 'RELEASED_TO_AVAILABLE',
+      toState: UnitState.AVAILABLE,
       actorUserId: 'a1',
     });
 
@@ -57,13 +71,13 @@ describe('InventoryMovementService', () => {
       },
       inventoryMovement: { create: vi.fn() },
     };
-    prisma.$transaction.mockImplementationOnce(async (fn: any) => fn(tx));
+    prisma.$transaction.mockImplementationOnce(async (fn) => runInTransaction(tx, fn));
 
     await expect(
       service.recordMovement({
         unitId: 'u1',
-        movementType: 'QUARANTINED' as any,
-        toState: 'AVAILABLE' as any,
+        movementType: 'QUARANTINED',
+        toState: UnitState.AVAILABLE,
       }),
     ).rejects.toThrow('INVALID_INVENTORY_UNIT_TRANSITION');
 
@@ -79,13 +93,13 @@ describe('InventoryMovementService', () => {
       },
       inventoryMovement: { create: vi.fn() },
     };
-    prisma.$transaction.mockImplementationOnce(async (fn: any) => fn(tx));
+    prisma.$transaction.mockImplementationOnce(async (fn) => runInTransaction(tx, fn));
 
     await expect(
       service.recordMovement({
         unitId: 'u1',
-        movementType: 'DISCARDED' as any,
-        toState: 'AVAILABLE' as any,
+        movementType: 'DISCARDED',
+        toState: UnitState.AVAILABLE,
       }),
     ).rejects.toThrow('MOVEMENT_TYPE_STATE_MISMATCH');
 
@@ -100,13 +114,13 @@ describe('InventoryMovementService', () => {
       },
       inventoryMovement: { create: vi.fn() },
     };
-    prisma.$transaction.mockImplementationOnce(async (fn: any) => fn(tx));
+    prisma.$transaction.mockImplementationOnce(async (fn) => runInTransaction(tx, fn));
 
     await expect(
       service.recordMovement({
         unitId: 'u1',
-        movementType: 'RESERVED' as any,
-        toState: 'RESERVED' as any,
+        movementType: 'RESERVED',
+        toState: UnitState.RESERVED,
       }),
     ).rejects.toThrow('INVENTORY_UNIT_STATE_CONFLICT');
 
@@ -124,13 +138,13 @@ describe('InventoryMovementService', () => {
       },
       inventoryMovement: { create: vi.fn().mockRejectedValue(new Error('DB_ERROR')) },
     };
-    prisma.$transaction.mockImplementationOnce(async (fn: any) => fn(tx));
+    prisma.$transaction.mockImplementationOnce(async (fn) => runInTransaction(tx, fn));
 
     await expect(
       service.recordMovement({
         unitId: 'u1',
-        movementType: 'RESERVED' as any,
-        toState: 'RESERVED' as any,
+        movementType: 'RESERVED',
+        toState: UnitState.RESERVED,
       }),
     ).rejects.toThrow('DB_ERROR');
 
@@ -149,31 +163,34 @@ describe('InventoryMovementService', () => {
       },
       inventoryMovement: { create: vi.fn().mockResolvedValue({ id: 'm1' }) },
     };
-    prisma.$transaction.mockImplementationOnce(async (fn: any) => fn(tx));
+    prisma.$transaction.mockImplementationOnce(async (fn) => runInTransaction(tx, fn));
 
     await service.recordMovement({
       unitId: 'u1',
-      movementType: 'RESERVED' as any,
-      toState: 'RESERVED' as any,
+      movementType: 'RESERVED',
+      toState: UnitState.RESERVED,
     });
 
     expect(tx.inventoryMovement.create).toHaveBeenCalledTimes(1);
-    expect((tx.inventoryMovement as any).update).toBeUndefined();
-    expect((tx.inventoryMovement as any).delete).toBeUndefined();
+    expect((tx.inventoryMovement as { update?: unknown }).update).toBeUndefined();
+    expect((tx.inventoryMovement as { delete?: unknown }).delete).toBeUndefined();
   });
 
   it('does not allow transitions from RECALLED', async () => {
     const tx = {
-      bloodComponentUnit: { findUnique: vi.fn().mockResolvedValue({ id: 'u1', state: 'RECALLED', facilityId: 'f1' }), updateMany: vi.fn() },
+      bloodComponentUnit: {
+        findUnique: vi.fn().mockResolvedValue({ id: 'u1', state: 'RECALLED', facilityId: 'f1' }),
+        updateMany: vi.fn(),
+      },
       inventoryMovement: { create: vi.fn() },
     };
-    prisma.$transaction.mockImplementationOnce(async (fn: any) => fn(tx));
+    prisma.$transaction.mockImplementationOnce(async (fn) => runInTransaction(tx, fn));
 
     await expect(
       service.recordMovement({
         unitId: 'u1',
-        movementType: 'RECALLED' as any,
-        toState: 'AVAILABLE' as any,
+        movementType: 'RECALLED',
+        toState: UnitState.AVAILABLE,
       }),
     ).rejects.toThrow('INVENTORY_UNIT_TERMINAL_STATE');
 

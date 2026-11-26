@@ -102,9 +102,13 @@ export class DonationService {
     if (facility.status !== 'ACTIVE') {
       throw donationFacilityInactiveError();
     }
-    this.rbacService.assertAtFacility(actor, input.facilityId, { permissions: ['donation.create'] });
+    this.rbacService.assertAtFacility(actor, input.facilityId, {
+      permissions: ['donation.create'],
+    });
     const donor =
-      (input.donorReference ? await this.donorService.findProfileByPublicCode(input.donorReference) : null) ??
+      (input.donorReference
+        ? await this.donorService.findProfileByPublicCode(input.donorReference)
+        : null) ??
       (input.donorProfileId ? await this.donorService.getProfileById(input.donorProfileId) : null);
     if (!donor) {
       throw donorNotFoundError();
@@ -130,7 +134,11 @@ export class DonationService {
           requestId: context.requestId,
           ipAddress: context.ipAddress,
           userAgent: context.userAgent,
-          metadata: { publicCode, donorProfileId: donor.id, scheduledFor: scheduledFor.toISOString() },
+          metadata: {
+            publicCode,
+            donorProfileId: donor.id,
+            scheduledFor: scheduledFor.toISOString(),
+          },
         });
         const view = await this.reloadView(row.id);
         if (!view) {
@@ -170,7 +178,11 @@ export class DonationService {
     return this.toView(row);
   }
 
-  async checkIn(actor: ActorContext, donationId: string, context: RequestContext): Promise<DonationView> {
+  async checkIn(
+    actor: ActorContext,
+    donationId: string,
+    context: RequestContext,
+  ): Promise<DonationView> {
     const row = await this.visibleDonation(actor, donationId, 'donation.update');
     if (row.state === 'CHECKED_IN') {
       return this.toView(row);
@@ -236,7 +248,13 @@ export class DonationService {
       if (!started) {
         throw invalidDonationStateError();
       }
-      await this.auditAction(actor, context, DONATION_ACTIONS.DONATION_SCREENING_STARTED, donationId, row);
+      await this.auditAction(
+        actor,
+        context,
+        DONATION_ACTIONS.DONATION_SCREENING_STARTED,
+        donationId,
+        row,
+      );
       return this.requireView(donationId);
     }
     if (row.state === 'SCREENING') {
@@ -251,7 +269,13 @@ export class DonationService {
       if (!passed) {
         throw invalidDonationStateError();
       }
-      await this.auditAction(actor, context, DONATION_ACTIONS.DONATION_QUARANTINED, donationId, row);
+      await this.auditAction(
+        actor,
+        context,
+        DONATION_ACTIONS.DONATION_QUARANTINED,
+        donationId,
+        row,
+      );
       return this.requireView(donationId);
     }
     throw invalidDonationStateError();
@@ -284,12 +308,19 @@ export class DonationService {
       requestId: context.requestId,
       ipAddress: context.ipAddress,
       userAgent: context.userAgent,
-      metadata: { reasonCode: input.reasonCode.trim().toUpperCase(), reasonNote: input.reasonNote ?? null },
+      metadata: {
+        reasonCode: input.reasonCode.trim().toUpperCase(),
+        reasonNote: input.reasonNote ?? null,
+      },
     });
     return this.requireView(donationId);
   }
 
-  async release(actor: ActorContext, donationId: string, context: RequestContext): Promise<DonationView> {
+  async release(
+    actor: ActorContext,
+    donationId: string,
+    context: RequestContext,
+  ): Promise<DonationView> {
     const row = await this.visibleDonation(actor, donationId, 'donation.release');
     if (row.state !== 'QUARANTINED') {
       throw invalidDonationStateError();
@@ -320,7 +351,11 @@ export class DonationService {
     if (!campaign) {
       throw campaignNotFoundError();
     }
-    if (!this.rbacService.authorizeAtFacility(actor, campaign.facilityId, { permissions: ['donation.update'] })) {
+    if (
+      !this.rbacService.authorizeAtFacility(actor, campaign.facilityId, {
+        permissions: ['donation.update'],
+      })
+    ) {
       throw campaignNotFoundError();
     }
     const donor = await this.donorService.findProfileByPublicCode(donorReference);
@@ -397,7 +432,9 @@ export class DonationService {
     if (!row) {
       throw donationNotFoundError();
     }
-    if (!this.rbacService.authorizeAtFacility(actor, row.facilityId, { permissions: [permission] })) {
+    if (
+      !this.rbacService.authorizeAtFacility(actor, row.facilityId, { permissions: [permission] })
+    ) {
       throw donationNotFoundError();
     }
     return row;

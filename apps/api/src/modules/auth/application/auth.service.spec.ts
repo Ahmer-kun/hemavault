@@ -35,8 +35,7 @@ describe('AuthService', () => {
     markEmailVerificationUsed: vi.fn(),
     createPasswordResetToken: vi.fn(),
     findPasswordResetByTokenHash: vi.fn(),
-    markPasswordResetUsed: vi.fn(),
-    resetPasswordAndRevokeSessions: vi.fn(),
+    consumePasswordReset: vi.fn(),
   };
   const mockSessionRepo = {
     create: vi.fn(),
@@ -65,7 +64,9 @@ describe('AuthService', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mockHasher.hash.mockResolvedValue('hashed-password');
-    mockHasher.verify.mockImplementation(async (_pw: string, encoded: string) => encoded === 'hashed-password');
+    mockHasher.verify.mockImplementation(
+      async (_pw: string, encoded: string) => encoded === 'hashed-password',
+    );
     mockAudit.record.mockResolvedValue(undefined);
     mockEmailProvider.sendVerificationEmail.mockResolvedValue(undefined);
     mockEmailProvider.sendPasswordResetEmail.mockResolvedValue(undefined);
@@ -83,7 +84,9 @@ describe('AuthService', () => {
   describe('register', () => {
     it('creates a pending user, an email token, audits, and emails the token', async () => {
       mockRepository.findUserByEmail.mockResolvedValue(null);
-      mockRepository.createUserWithVerification.mockResolvedValue({ user: makeUser({ status: UserStatus.PENDING_VERIFICATION }) });
+      mockRepository.createUserWithVerification.mockResolvedValue({
+        user: makeUser({ status: UserStatus.PENDING_VERIFICATION }),
+      });
 
       const result = await service.register('  STAFF@Blood-Ops.Example  ', 'correct-horse-battery');
       expect(result.message).toContain('verification email');
@@ -109,36 +112,52 @@ describe('AuthService', () => {
   describe('login', () => {
     it('signs in an active user, creating a session and auditing success', async () => {
       mockRepository.findUserByEmail.mockResolvedValue(makeUser());
-      const result = await service.login('staff@blood-ops.example', 'correct-horse-battery', context);
+      const result = await service.login(
+        'staff@blood-ops.example',
+        'correct-horse-battery',
+        context,
+      );
       expect(mockSessionRepo.create).toHaveBeenCalledOnce();
       expect(result.user.email).toBe('staff@blood-ops.example');
       expect(result.csrfToken).toBeTruthy();
-      expect(mockAudit.record).toHaveBeenCalledWith(expect.objectContaining({ action: AUTH_ACTIONS.LOGIN_SUCCESS }));
+      expect(mockAudit.record).toHaveBeenCalledWith(
+        expect.objectContaining({ action: AUTH_ACTIONS.LOGIN_SUCCESS }),
+      );
     });
 
     it('rejects unknown users with a generic error (no enumeration)', async () => {
       mockRepository.findUserByEmail.mockResolvedValue(null);
-      await expect(service.login('nobody@blood-ops.example', 'wrong-password!', context)).rejects.toMatchObject({
+      await expect(
+        service.login('nobody@blood-ops.example', 'wrong-password!', context),
+      ).rejects.toMatchObject({
         status: HttpStatus.UNAUTHORIZED,
       });
-      expect(mockAudit.record).toHaveBeenCalledWith(expect.objectContaining({ action: AUTH_ACTIONS.LOGIN_FAILED }));
+      expect(mockAudit.record).toHaveBeenCalledWith(
+        expect.objectContaining({ action: AUTH_ACTIONS.LOGIN_FAILED }),
+      );
     });
 
     it('locks the account after repeated failures', async () => {
       mockRepository.findUserByEmail.mockResolvedValue(makeUser({ failedLoginCount: 4 }));
       mockHasher.verify.mockResolvedValue(false);
-      await expect(service.login('staff@blood-ops.example', 'bad-password!', context)).rejects.toMatchObject({
+      await expect(
+        service.login('staff@blood-ops.example', 'bad-password!', context),
+      ).rejects.toMatchObject({
         status: HttpStatus.UNAUTHORIZED,
       });
       expect(mockRepository.applyLoginFailure).toHaveBeenCalledWith('user-1', expect.any(Date), 5);
-      expect(mockAudit.record).toHaveBeenCalledWith(expect.objectContaining({ action: AUTH_ACTIONS.LOGIN_BLOCKED }));
+      expect(mockAudit.record).toHaveBeenCalledWith(
+        expect.objectContaining({ action: AUTH_ACTIONS.LOGIN_BLOCKED }),
+      );
     });
 
     it('refuses PENDING_VERIFICATION accounts', async () => {
       const user = makeUser({ status: UserStatus.PENDING_VERIFICATION, emailVerifiedAt: null });
       mockRepository.findUserByEmail.mockResolvedValue(user);
       mockHasher.verify.mockResolvedValue(true);
-      await expect(service.login('staff@blood-ops.example', 'correct-horse-battery', context)).rejects.toMatchObject({
+      await expect(
+        service.login('staff@blood-ops.example', 'correct-horse-battery', context),
+      ).rejects.toMatchObject({
         status: HttpStatus.UNAUTHORIZED,
       });
       expect(mockSessionRepo.create).not.toHaveBeenCalled();
@@ -153,11 +172,15 @@ describe('AuthService', () => {
         expiresAt: new Date(Date.now() + 3600_000),
         usedAt: null,
       });
-      mockRepository.findUserById.mockResolvedValue(makeUser({ status: UserStatus.PENDING_VERIFICATION }));
+      mockRepository.findUserById.mockResolvedValue(
+        makeUser({ status: UserStatus.PENDING_VERIFICATION }),
+      );
       const result = await service.verifyEmail('the-token');
       expect(result.message).toContain('verified');
       expect(mockRepository.completeEmailVerification).toHaveBeenCalledWith('user-1');
-      expect(mockAudit.record).toHaveBeenCalledWith(expect.objectContaining({ action: AUTH_ACTIONS.EMAIL_VERIFIED }));
+      expect(mockAudit.record).toHaveBeenCalledWith(
+        expect.objectContaining({ action: AUTH_ACTIONS.EMAIL_VERIFIED }),
+      );
     });
 
     it('rejects expired or used tokens', async () => {
@@ -178,7 +201,9 @@ describe('AuthService', () => {
       mockRepository.findUserByEmail.mockResolvedValue(makeUser());
       await service.forgotPassword('staff@blood-ops.example', context);
       expect(mockEmailProvider.sendPasswordResetEmail).toHaveBeenCalledOnce();
-      expect(mockAudit.record).toHaveBeenCalledWith(expect.objectContaining({ action: AUTH_ACTIONS.FORGOT_PASSWORD }));
+      expect(mockAudit.record).toHaveBeenCalledWith(
+        expect.objectContaining({ action: AUTH_ACTIONS.FORGOT_PASSWORD }),
+      );
     });
 
     it('returns generic response without sending email for an unknown account', async () => {
@@ -196,10 +221,31 @@ describe('AuthService', () => {
         usedAt: null,
       });
       mockRepository.findUserById.mockResolvedValue(makeUser());
+      mockRepository.consumePasswordReset.mockResolvedValue(true);
       const result = await service.resetPassword('reset-token', 'new-horse-battery');
       expect(result.message).toContain('reset');
-      expect(mockRepository.markPasswordResetUsed).toHaveBeenCalledWith('token-r');
-      expect(mockRepository.resetPasswordAndRevokeSessions).toHaveBeenCalledWith('user-1', expect.any(String));
+      expect(mockRepository.consumePasswordReset).toHaveBeenCalledWith({
+        tokenId: 'token-r',
+        userId: 'user-1',
+        passwordHash: 'hashed-password',
+      });
+    });
+
+    it('rejects a reset when the token is consumed concurrently', async () => {
+      mockRepository.findPasswordResetByTokenHash.mockResolvedValue({
+        id: 'token-r',
+        userId: 'user-1',
+        expiresAt: new Date(Date.now() + 3600_000),
+        usedAt: null,
+      });
+      mockRepository.findUserById.mockResolvedValue(makeUser());
+      mockRepository.consumePasswordReset.mockResolvedValue(false);
+      await expect(service.resetPassword('reset-token', 'new-horse-battery')).rejects.toMatchObject(
+        {
+          status: HttpStatus.BAD_REQUEST,
+        },
+      );
+      expect(mockAudit.record).not.toHaveBeenCalled();
     });
   });
 
@@ -207,7 +253,9 @@ describe('AuthService', () => {
     it('revokes all sessions for the user and audits logout_all', async () => {
       await service.logoutAll('user-1', context);
       expect(mockSessionRepo.revokeAllForUser).toHaveBeenCalledWith('user-1', expect.any(Date));
-      expect(mockAudit.record).toHaveBeenCalledWith(expect.objectContaining({ action: AUTH_ACTIONS.LOGOUT_ALL }));
+      expect(mockAudit.record).toHaveBeenCalledWith(
+        expect.objectContaining({ action: AUTH_ACTIONS.LOGOUT_ALL }),
+      );
     });
   });
 

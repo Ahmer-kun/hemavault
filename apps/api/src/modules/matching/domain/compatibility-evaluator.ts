@@ -17,8 +17,15 @@ function specificity(rule: CompatibilityRuleInput): number {
 
 function applies(
   rule: CompatibilityRuleInput,
-  line: Pick<RequestLineMatchInput, 'componentTypeId' | 'componentTypeCategory' | 'bloodGroupRequired'>,
-  donor: { componentTypeId: string; componentTypeCategory: ComponentCategory; bloodGroup: BloodGroup },
+  line: Pick<
+    RequestLineMatchInput,
+    'componentTypeId' | 'componentTypeCategory' | 'bloodGroupRequired'
+  >,
+  donor: {
+    componentTypeId: string;
+    componentTypeCategory: ComponentCategory;
+    bloodGroup: BloodGroup;
+  },
 ): boolean {
   if (rule.componentTypeId !== null && rule.componentTypeId !== line.componentTypeId) return false;
   if (
@@ -44,8 +51,15 @@ function applies(
  */
 export function evaluateCompatibility(
   rules: CompatibilityRuleInput[],
-  line: Pick<RequestLineMatchInput, 'componentTypeId' | 'componentTypeCategory' | 'bloodGroupRequired'>,
-  donor: { componentTypeId: string; componentTypeCategory: ComponentCategory; bloodGroup: BloodGroup },
+  line: Pick<
+    RequestLineMatchInput,
+    'componentTypeId' | 'componentTypeCategory' | 'bloodGroupRequired'
+  >,
+  donor: {
+    componentTypeId: string;
+    componentTypeCategory: ComponentCategory;
+    bloodGroup: BloodGroup;
+  },
 ): CompatibilityDecision {
   const matching = rules.filter((r) => applies(r, line, donor));
   if (matching.length === 0) {

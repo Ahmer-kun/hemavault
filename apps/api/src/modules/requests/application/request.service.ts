@@ -1,5 +1,5 @@
 import { HttpStatus, Injectable, Optional } from '@nestjs/common';
-import { BloodRequestStatus, NotificationType, RequestUrgency } from '@prisma/client';
+import { BloodGroup, BloodRequestStatus, NotificationType, RequestUrgency } from '@prisma/client';
 import { generatePublicCode } from '../../../common/identifiers/public-code';
 import { AppHttpException } from '../../../common/errors/app-http.exception';
 import { AuditService } from '../../../common/audit/audit.service';
@@ -20,11 +20,12 @@ import {
   canTransitionRequest,
   isTerminalRequestStatus,
 } from '../domain/request-state-machine';
+import { EscalationDecision, resolveEmergencyEscalation } from '../domain/request-priority';
 import {
-  EscalationDecision,
-  resolveEmergencyEscalation,
-} from '../domain/request-priority';
-import { RequestRepository, RequestWithDetails } from '../infrastructure/request.repository';
+  RequestRepository,
+  RequestStatusPatch,
+  RequestWithDetails,
+} from '../infrastructure/request.repository';
 import { CreateRequestDto } from '../dto/create-request.dto';
 import { UpdateRequestDto } from '../dto/update-request.dto';
 import { RejectRequestDto } from '../dto/reject-request.dto';
@@ -39,7 +40,7 @@ export interface RequestContext {
 export interface RequestLineView {
   id: string;
   componentType: { id: string; code: string; name: string; category: string };
-  bloodGroupRequired: string | null;
+  bloodGroupRequired: BloodGroup | null;
   quantityRequested: number;
   quantityReserved: number;
   quantityIssued: number;
@@ -93,7 +94,11 @@ export class RequestService {
       publicCode: request.publicCode,
       facility: request.facility,
       requestedBy: request.requestedBy
-        ? { id: request.requestedBy.id, email: request.requestedBy.email, name: request.requestedBy.name }
+        ? {
+            id: request.requestedBy.id,
+            email: request.requestedBy.email,
+            name: request.requestedBy.name,
+          }
         : null,
       urgency: request.urgency,
       status: request.status,
@@ -213,7 +218,11 @@ export class RequestService {
     }
   }
 
-  async create(actor: ActorContext, dto: CreateRequestDto, req: RequestContext): Promise<RequestView> {
+  async create(
+    actor: ActorContext,
+    dto: CreateRequestDto,
+    req: RequestContext,
+  ): Promise<RequestView> {
     this.ensureFacilityCreateAccess(actor, dto.facilityId);
     const facility = await this.repository.findActiveFacility(dto.facilityId);
     if (!facility) throw requestFacilityNotFoundError();
@@ -281,7 +290,12 @@ export class RequestService {
 
   async list(
     actor: ActorContext,
-    query: { status?: BloodRequestStatus; urgency?: RequestUrgency; limit?: number; offset?: number },
+    query: {
+      status?: BloodRequestStatus;
+      urgency?: RequestUrgency;
+      limit?: number;
+      offset?: number;
+    },
   ): Promise<RequestPageResult> {
     const scope = this.facilityScope(actor);
     if (scope !== null && scope.length === 0) {
@@ -301,7 +315,12 @@ export class RequestService {
     return this.view(await this.getScoped(actor, id));
   }
 
-  async update(actor: ActorContext, id: string, dto: UpdateRequestDto, req: RequestContext): Promise<RequestView> {
+  async update(
+    actor: ActorContext,
+    id: string,
+    dto: UpdateRequestDto,
+    req: RequestContext,
+  ): Promise<RequestView> {
     const request = await this.getScoped(actor, id);
     const canUpdate =
       actor.globalPermissions.has('request.approve') ||
@@ -326,12 +345,19 @@ export class RequestService {
     });
     const updated = await this.repository.updateDraft(id, {
       urgency,
-      requiredByAt: dto.requiredByAt !== undefined ? (dto.requiredByAt ? new Date(dto.requiredByAt) : null) : undefined,
+      requiredByAt:
+        dto.requiredByAt !== undefined
+          ? dto.requiredByAt
+            ? new Date(dto.requiredByAt)
+            : null
+          : undefined,
       patientReferenceCode:
-        dto.patientReferenceCode !== undefined ? dto.patientReferenceCode?.trim() || null : undefined,
-      operationalNotes: dto.operationalNotes !== undefined ? dto.operationalNotes?.trim() || null : undefined,
-      emergencyEscalatedAt:
-        dto.urgency !== undefined ? escalation.emergencyEscalatedAt : undefined,
+        dto.patientReferenceCode !== undefined
+          ? dto.patientReferenceCode?.trim() || null
+          : undefined,
+      operationalNotes:
+        dto.operationalNotes !== undefined ? dto.operationalNotes?.trim() || null : undefined,
+      emergencyEscalatedAt: dto.urgency !== undefined ? escalation.emergencyEscalatedAt : undefined,
       lines: dto.lines?.map((l) => ({
         componentTypeId: l.componentTypeId,
         bloodGroupRequired: l.bloodGroupRequired ?? null,
@@ -383,7 +409,7 @@ export class RequestService {
   private async transitionScoped(
     request: RequestWithDetails,
     to: BloodRequestStatus,
-    extra: Record<string, unknown> = {},
+    extra: Omit<RequestStatusPatch, 'status'> = {},
   ): Promise<RequestView> {
     if (isTerminalRequestStatus(request.status)) throw requestTerminalStateError(request.status);
     try {
@@ -392,7 +418,7 @@ export class RequestService {
       throw invalidRequestTransitionError(request.status, to);
     }
     const now = new Date();
-    const patch: any = { status: to, ...extra };
+    const patch: RequestStatusPatch = { status: to, ...extra };
     if (to === BloodRequestStatus.SUBMITTED) patch.submittedAt = now;
     if (to === BloodRequestStatus.UNDER_REVIEW) patch.reviewedAt = now;
     if (to === BloodRequestStatus.APPROVED) patch.approvedAt = now;
@@ -452,7 +478,10 @@ export class RequestService {
       throw new AppHttpException(HttpStatus.FORBIDDEN, 'FORBIDDEN', 'Forbidden.');
     }
     let request = await this.getScoped(actor, id);
-    if (!canAtFacility(actor, request.facilityId, 'request.approve') && !actor.globalPermissions.has('request.approve')) {
+    if (
+      !canAtFacility(actor, request.facilityId, 'request.approve') &&
+      !actor.globalPermissions.has('request.approve')
+    ) {
       throw requestNotFoundError();
     }
     // Contract has no /review route; perform valid state-machine transitions.
@@ -492,12 +521,20 @@ export class RequestService {
     return view;
   }
 
-  async reject(actor: ActorContext, id: string, dto: RejectRequestDto, req: RequestContext): Promise<RequestView> {
+  async reject(
+    actor: ActorContext,
+    id: string,
+    dto: RejectRequestDto,
+    req: RequestContext,
+  ): Promise<RequestView> {
     if (!canAnywhere(actor, 'request.reject')) {
       throw new AppHttpException(HttpStatus.FORBIDDEN, 'FORBIDDEN', 'Forbidden.');
     }
     let request = await this.getScoped(actor, id);
-    if (!canAtFacility(actor, request.facilityId, 'request.reject') && !actor.globalPermissions.has('request.reject')) {
+    if (
+      !canAtFacility(actor, request.facilityId, 'request.reject') &&
+      !actor.globalPermissions.has('request.reject')
+    ) {
       throw requestNotFoundError();
     }
     const reason = dto.reason?.trim();
@@ -508,7 +545,9 @@ export class RequestService {
     } else if (request.status !== BloodRequestStatus.UNDER_REVIEW) {
       throw invalidRequestTransitionError(request.status, BloodRequestStatus.REJECTED);
     }
-    const view = await this.transitionScoped(request, BloodRequestStatus.REJECTED, { rejectionReason: reason });
+    const view = await this.transitionScoped(request, BloodRequestStatus.REJECTED, {
+      rejectionReason: reason,
+    });
     await this.auditService.record({
       actorUserId: actor.userId,
       action: REQUEST_ACTIONS.REJECT,
@@ -538,7 +577,12 @@ export class RequestService {
     return view;
   }
 
-  async cancel(actor: ActorContext, id: string, dto: CancelRequestDto, req: RequestContext): Promise<RequestView> {
+  async cancel(
+    actor: ActorContext,
+    id: string,
+    dto: CancelRequestDto,
+    req: RequestContext,
+  ): Promise<RequestView> {
     const request = await this.getScoped(actor, id);
     const canCancel =
       actor.globalPermissions.has('request.cancel') ||

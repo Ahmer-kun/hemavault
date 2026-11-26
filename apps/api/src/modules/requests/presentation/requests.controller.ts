@@ -112,7 +112,11 @@ export class RequestsController {
     const data = await this.reservations.createForRequest(
       actor,
       { requestId, items: dto.items, idempotencyKey: dto.idempotencyKey ?? null },
-      { requestId: req.requestId, ipAddress: req.ip ?? null, userAgent: (req.headers?.['user-agent'] as string) ?? null },
+      {
+        requestId: req.requestId,
+        ipAddress: req.ip ?? null,
+        userAgent: (req.headers?.['user-agent'] as string) ?? null,
+      },
     );
     return { data, meta: { requestId: req.requestId } };
   }

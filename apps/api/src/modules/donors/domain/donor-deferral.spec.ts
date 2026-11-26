@@ -25,7 +25,11 @@ describe('donor deferral', () => {
   it('is inactive after the expiry date', () => {
     expect(
       isDeferralActive(
-        { effectiveAt: new Date('2026-01-01T00:00:00Z'), expiresAt: new Date('2026-04-01T00:00:00Z'), resolvedAt: null },
+        {
+          effectiveAt: new Date('2026-01-01T00:00:00Z'),
+          expiresAt: new Date('2026-04-01T00:00:00Z'),
+          resolvedAt: null,
+        },
         now,
       ),
     ).toBe(false);
@@ -47,7 +51,11 @@ describe('donor deferral', () => {
   it('is active while the expiry date is still ahead', () => {
     expect(
       isDeferralActive(
-        { effectiveAt: new Date('2026-01-01T00:00:00Z'), expiresAt: new Date('2026-05-01T12:00:01Z'), resolvedAt: null },
+        {
+          effectiveAt: new Date('2026-01-01T00:00:00Z'),
+          expiresAt: new Date('2026-05-01T12:00:01Z'),
+          resolvedAt: null,
+        },
         now,
       ),
     ).toBe(true);

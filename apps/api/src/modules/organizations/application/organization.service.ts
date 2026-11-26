@@ -162,9 +162,7 @@ export class OrganizationService {
     }
     const updated = await this.repository.update(organizationId, {
       ...(input.name !== undefined ? { name: input.name.trim() } : {}),
-      ...(input.status !== undefined
-        ? { status: input.status as OrganizationStatus }
-        : {}),
+      ...(input.status !== undefined ? { status: input.status as OrganizationStatus } : {}),
       ...(input.contactEmail !== undefined ? { contactEmail: input.contactEmail } : {}),
       ...(input.contactPhone !== undefined ? { contactPhone: input.contactPhone } : {}),
       ...(input.addressLine1 !== undefined ? { addressLine1: input.addressLine1 } : {}),

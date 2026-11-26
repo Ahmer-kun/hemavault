@@ -336,7 +336,11 @@ export class FacilityService {
     return { removed: true };
   }
 
-  private toView(facility: Facility & { organization?: { id: string; name: string; code: string; status: string } }): FacilityView {
+  private toView(
+    facility: Facility & {
+      organization?: { id: string; name: string; code: string; status: string };
+    },
+  ): FacilityView {
     return {
       id: facility.id,
       organizationId: facility.organizationId,

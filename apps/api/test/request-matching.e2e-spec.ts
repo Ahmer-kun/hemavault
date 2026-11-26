@@ -2,6 +2,7 @@ import 'reflect-metadata';
 
 import { INestApplication } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
+import { BloodGroup, DonationState, ReservationStatus, UnitState } from '@prisma/client';
 import request from 'supertest';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { AppModule } from '../src/app.module';
@@ -9,6 +10,11 @@ import { PrismaService } from '../src/common/database/prisma.service';
 import { EMAIL_PROVIDER, EmailProvider } from '../src/modules/auth/infrastructure/email-provider';
 import { SESSION_COOKIE_NAME } from '../src/modules/auth/domain/auth.constants';
 import { DevConsoleEmailProvider } from '../src/modules/auth/infrastructure/dev-email-provider';
+import { MatchingResult } from '../src/modules/matching/domain/matching.types';
+
+function matchingResult(res: request.Response): MatchingResult {
+  return (res.body as { data: MatchingResult }).data;
+}
 
 const PASSWORD = 'correct-horse-battery-staple';
 const EMAIL_DOMAIN = 'match-e2e-blood-ops.invalid';
@@ -25,7 +31,10 @@ function sessionCookie(res: request.Response): string {
 function csrfOf(res: request.Response): string {
   return res.body.data.csrfToken as string;
 }
-interface Credentials { cookie: string; csrf: string; }
+interface Credentials {
+  cookie: string;
+  csrf: string;
+}
 
 /**
  * NON-CLINICAL TEST FIXTURE NOTICE:
@@ -72,23 +81,39 @@ describe('Request matching API (e2e, NON-CLINICAL fixtures)', () => {
     const reqScope = `"facilityId" IN (SELECT "id" FROM "Facility" WHERE ${facWhere})`;
     const unitScope = `"facilityId" IN (SELECT "id" FROM "Facility" WHERE ${facWhere})`;
     try {
-      await prisma.$executeRawUnsafe(`DELETE FROM "AuditEvent" WHERE "actorUserId" IN (SELECT "id" FROM "User" WHERE "email" LIKE '%@${EMAIL_DOMAIN}') OR ${reqScope} OR ${unitScope};`);
-      await prisma.$executeRawUnsafe(`DELETE FROM "InventoryMovement" WHERE "facilityId" IN (SELECT "id" FROM "Facility" WHERE ${facWhere});`);
-      await prisma.$executeRawUnsafe(`DELETE FROM "ReservationItem" WHERE "unitId" IN (SELECT "id" FROM "BloodComponentUnit" WHERE ${unitScope}) OR "reservationId" IN (SELECT "id" FROM "Reservation" WHERE ${reqScope});`);
+      await prisma.$executeRawUnsafe(
+        `DELETE FROM "AuditEvent" WHERE "actorUserId" IN (SELECT "id" FROM "User" WHERE "email" LIKE '%@${EMAIL_DOMAIN}') OR ${reqScope} OR ${unitScope};`,
+      );
+      await prisma.$executeRawUnsafe(
+        `DELETE FROM "InventoryMovement" WHERE "facilityId" IN (SELECT "id" FROM "Facility" WHERE ${facWhere});`,
+      );
+      await prisma.$executeRawUnsafe(
+        `DELETE FROM "ReservationItem" WHERE "unitId" IN (SELECT "id" FROM "BloodComponentUnit" WHERE ${unitScope}) OR "reservationId" IN (SELECT "id" FROM "Reservation" WHERE ${reqScope});`,
+      );
       await prisma.$executeRawUnsafe(`DELETE FROM "Reservation" WHERE ${reqScope};`);
-      await prisma.$executeRawUnsafe(`DELETE FROM "IssuanceItem" WHERE "issuanceId" IN (SELECT "id" FROM "Issuance" WHERE ${reqScope});`);
+      await prisma.$executeRawUnsafe(
+        `DELETE FROM "IssuanceItem" WHERE "issuanceId" IN (SELECT "id" FROM "Issuance" WHERE ${reqScope});`,
+      );
       await prisma.$executeRawUnsafe(`DELETE FROM "Issuance" WHERE ${reqScope};`);
-      await prisma.$executeRawUnsafe(`DELETE FROM "BloodRequestLine" WHERE "requestId" IN (SELECT "id" FROM "BloodRequest" WHERE ${reqScope});`);
+      await prisma.$executeRawUnsafe(
+        `DELETE FROM "BloodRequestLine" WHERE "requestId" IN (SELECT "id" FROM "BloodRequest" WHERE ${reqScope});`,
+      );
       await prisma.$executeRawUnsafe(`DELETE FROM "BloodRequest" WHERE ${reqScope};`);
       await prisma.$executeRawUnsafe(`DELETE FROM "BloodComponentUnit" WHERE ${unitScope};`);
-      await prisma.$executeRawUnsafe(`DELETE FROM "Donation" WHERE "facilityId" IN (SELECT "id" FROM "Facility" WHERE ${facWhere});`);
+      await prisma.$executeRawUnsafe(
+        `DELETE FROM "Donation" WHERE "facilityId" IN (SELECT "id" FROM "Facility" WHERE ${facWhere});`,
+      );
       await prisma.donorProfile.deleteMany({ where: { userId: donorUserId || undefined } });
       if (ruleSetId) {
         await prisma.compatibilityRule.deleteMany({ where: { ruleSetId } });
         await prisma.compatibilityRuleSet.deleteMany({ where: { id: ruleSetId } });
       }
-      await prisma.$executeRawUnsafe(`DELETE FROM "FacilityMembership" WHERE "userId" IN (SELECT "id" FROM "User" WHERE "email" LIKE '%@${EMAIL_DOMAIN}') OR "facilityId" IN (SELECT "id" FROM "Facility" WHERE ${facWhere});`);
-      await prisma.userRole.deleteMany({ where: { user: { email: { endsWith: `@${EMAIL_DOMAIN}` } } } });
+      await prisma.$executeRawUnsafe(
+        `DELETE FROM "FacilityMembership" WHERE "userId" IN (SELECT "id" FROM "User" WHERE "email" LIKE '%@${EMAIL_DOMAIN}') OR "facilityId" IN (SELECT "id" FROM "Facility" WHERE ${facWhere});`,
+      );
+      await prisma.userRole.deleteMany({
+        where: { user: { email: { endsWith: `@${EMAIL_DOMAIN}` } } },
+      });
       await prisma.$executeRawUnsafe(`DELETE FROM "Facility" WHERE ${facWhere};`);
       await prisma.$executeRawUnsafe(`DELETE FROM "Organization" WHERE ${orgWhere};`);
       await prisma.user.deleteMany({ where: { email: { endsWith: `@${EMAIL_DOMAIN}` } } });
@@ -103,9 +128,15 @@ describe('Request matching API (e2e, NON-CLINICAL fixtures)', () => {
     return last.tokenValue;
   };
   async function verifiedUser(email: string): Promise<string> {
-    await request(app.getHttpServer()).post('/api/v1/auth/register').send({ email, password: PASSWORD }).expect(201);
+    await request(app.getHttpServer())
+      .post('/api/v1/auth/register')
+      .send({ email, password: PASSWORD })
+      .expect(201);
     const token = lastToken();
-    await request(app.getHttpServer()).post('/api/v1/auth/verify-email').send({ token }).expect(200);
+    await request(app.getHttpServer())
+      .post('/api/v1/auth/verify-email')
+      .send({ token })
+      .expect(200);
     const user = await prisma.user.findUnique({ where: { email } });
     if (!user) throw new Error('user not created');
     return user.id;
@@ -113,7 +144,10 @@ describe('Request matching API (e2e, NON-CLINICAL fixtures)', () => {
   async function login(email: string): Promise<Credentials> {
     const cached = creds.get(email);
     if (cached) return cached;
-    const res = await request(app.getHttpServer()).post('/api/v1/auth/login').send({ email, password: PASSWORD }).expect(200);
+    const res = await request(app.getHttpServer())
+      .post('/api/v1/auth/login')
+      .send({ email, password: PASSWORD })
+      .expect(200);
     const c = { cookie: sessionCookie(res), csrf: csrfOf(res) };
     creds.set(email, c);
     return c;
@@ -147,7 +181,11 @@ describe('Request matching API (e2e, NON-CLINICAL fixtures)', () => {
       .expect(200);
     return id;
   }
-  async function createRequestAsSuper(facilityId: string, bloodGroupRequired: string | null, qty = 2): Promise<string> {
+  async function createRequestAsSuper(
+    facilityId: string,
+    bloodGroupRequired: string | null,
+    qty = 2,
+  ): Promise<string> {
     const res = await request(app.getHttpServer())
       .post('/api/v1/requests')
       .set('Cookie', superAuth.cookie)
@@ -160,15 +198,22 @@ describe('Request matching API (e2e, NON-CLINICAL fixtures)', () => {
       .expect(201);
     return res.body.data.id as string;
   }
-  async function createUnit(facilityId: string, state: string, bloodGroup = 'A_POS', expiresAt?: Date, publicCode?: string) {
+  async function createUnit(
+    facilityId: string,
+    state: string,
+    bloodGroup = 'A_POS',
+    expiresAt?: Date,
+    publicCode?: string,
+  ) {
     return prisma.bloodComponentUnit.create({
       data: {
-        publicCode: publicCode ?? `MUNIT-${stamp}-${Math.random().toString(36).slice(2, 7)}`.toUpperCase(),
+        publicCode:
+          publicCode ?? `MUNIT-${stamp}-${Math.random().toString(36).slice(2, 7)}`.toUpperCase(),
         donationId,
         componentTypeId,
         facilityId,
-        bloodGroup: bloodGroup as any,
-        state: state as any,
+        bloodGroup: bloodGroup as BloodGroup,
+        state: state as UnitState,
         collectionAt: new Date(),
         expiresAt: expiresAt ?? new Date(Date.now() + 20 * 86400000),
       },
@@ -198,15 +243,22 @@ describe('Request matching API (e2e, NON-CLINICAL fixtures)', () => {
       fidA = await createActiveFacility(orgId, faCode, 'Match Facility A');
       fidB = await createActiveFacility(orgId, fbCode, 'Match Facility B');
 
-      managerA.email = makeEmail('mgr-a'); managerA.id = await verifiedUser(managerA.email);
-      managerB.email = makeEmail('mgr-b'); managerB.id = await verifiedUser(managerB.email);
-      outsider.email = makeEmail('out'); outsider.id = await verifiedUser(outsider.email);
+      managerA.email = makeEmail('mgr-a');
+      managerA.id = await verifiedUser(managerA.email);
+      managerB.email = makeEmail('mgr-b');
+      managerB.id = await verifiedUser(managerB.email);
+      outsider.email = makeEmail('out');
+      outsider.id = await verifiedUser(outsider.email);
       await addMember(fidA, managerA.id, 'FACILITY_MANAGER');
       await addMember(fidB, managerB.id, 'FACILITY_MANAGER');
 
       donorUserId = await verifiedUser(makeEmail('donor'));
       const donor = await prisma.donorProfile.create({
-        data: { publicCode: `MDNR-${stamp.toUpperCase()}`, userId: donorUserId, name: 'Match Donor' },
+        data: {
+          publicCode: `MDNR-${stamp.toUpperCase()}`,
+          userId: donorUserId,
+          name: 'Match Donor',
+        },
       });
       donorProfileId = donor.id;
       const donation = await prisma.donation.create({
@@ -214,11 +266,11 @@ describe('Request matching API (e2e, NON-CLINICAL fixtures)', () => {
           publicCode: `MDON-${stamp.toUpperCase()}`,
           donorProfileId,
           facilityId: fidA,
-          state: 'RELEASED',
+          state: DonationState.RELEASED,
           scheduledFor: new Date(),
           collectedAt: new Date(),
-          bloodGroup: 'A_POS' as any,
-        } as any,
+          bloodGroup: BloodGroup.A_POS,
+        },
       });
       donationId = donation.id;
 
@@ -239,8 +291,8 @@ describe('Request matching API (e2e, NON-CLINICAL fixtures)', () => {
         data: {
           ruleSetId,
           componentTypeId,
-          recipientBloodGroup: 'A_POS' as any,
-          donorBloodGroup: 'A_POS' as any,
+          recipientBloodGroup: BloodGroup.A_POS,
+          donorBloodGroup: BloodGroup.A_POS,
           isCompatible: true,
           priority: 1,
           notes: 'NON-CLINICAL fixture rule',
@@ -258,7 +310,9 @@ describe('Request matching API (e2e, NON-CLINICAL fixtures)', () => {
     it('masks cross-facility request as 404', async () => {
       const reqId = await createRequestAsSuper(fidB, 'A_POS');
       const auth = await login(managerA.email);
-      const res = await request(app.getHttpServer()).get(`/api/v1/requests/${reqId}/matches`).set('Cookie', auth.cookie);
+      const res = await request(app.getHttpServer())
+        .get(`/api/v1/requests/${reqId}/matches`)
+        .set('Cookie', auth.cookie);
       expect(res.status).toBe(404);
       expect(res.body.error.code).toBe('REQUEST_NOT_FOUND');
     });
@@ -266,7 +320,10 @@ describe('Request matching API (e2e, NON-CLINICAL fixtures)', () => {
     it('returns authorized matches for in-scope request', async () => {
       const reqId = await createRequestAsSuper(fidA, 'A_POS');
       const auth = await login(managerA.email);
-      const res = await request(app.getHttpServer()).get(`/api/v1/requests/${reqId}/matches`).set('Cookie', auth.cookie).expect(200);
+      const res = await request(app.getHttpServer())
+        .get(`/api/v1/requests/${reqId}/matches`)
+        .set('Cookie', auth.cookie)
+        .expect(200);
       expect(res.body.data.requestId).toBe(reqId);
       expect(res.body.data.ruleSet.version).toBe('test-fixture-1');
       expect(res.body.data.ruleSet.isNonClinicalFixture).toBe(true);
@@ -279,61 +336,134 @@ describe('Request matching API (e2e, NON-CLINICAL fixtures)', () => {
   describe('eligibility, exclusions, FEFO, partial matching', () => {
     it('excludes expired/recalled/quarantined/reserved/ineligible-state units and returns FEFO partial matches', async () => {
       const reqId = await createRequestAsSuper(fidA, 'A_POS', 3);
-      const sooner = await createUnit(fidA, 'AVAILABLE', 'A_POS', new Date(Date.now() + 5 * 86400000), `MFEFO-A-${stamp}`);
-      const later = await createUnit(fidA, 'AVAILABLE', 'A_POS', new Date(Date.now() + 15 * 86400000), `MFEFO-B-${stamp}`);
-      await createUnit(fidA, 'QUARANTINED', 'A_POS', new Date(Date.now() + 6 * 86400000), `MQ-${stamp}`);
-      await createUnit(fidA, 'RECALLED', 'A_POS', new Date(Date.now() + 6 * 86400000), `MR-${stamp}`);
-      await createUnit(fidA, 'DISCARDED', 'A_POS', new Date(Date.now() + 6 * 86400000), `MD-${stamp}`);
+      const sooner = await createUnit(
+        fidA,
+        'AVAILABLE',
+        'A_POS',
+        new Date(Date.now() + 5 * 86400000),
+        `MFEFO-A-${stamp}`,
+      );
+      const later = await createUnit(
+        fidA,
+        'AVAILABLE',
+        'A_POS',
+        new Date(Date.now() + 15 * 86400000),
+        `MFEFO-B-${stamp}`,
+      );
+      await createUnit(
+        fidA,
+        'QUARANTINED',
+        'A_POS',
+        new Date(Date.now() + 6 * 86400000),
+        `MQ-${stamp}`,
+      );
+      await createUnit(
+        fidA,
+        'RECALLED',
+        'A_POS',
+        new Date(Date.now() + 6 * 86400000),
+        `MR-${stamp}`,
+      );
+      await createUnit(
+        fidA,
+        'DISCARDED',
+        'A_POS',
+        new Date(Date.now() + 6 * 86400000),
+        `MD-${stamp}`,
+      );
       await createUnit(fidA, 'EXPIRED', 'A_POS', new Date(Date.now() - 86400000), `ME-${stamp}`);
       await createUnit(fidA, 'ISSUED', 'A_POS', new Date(Date.now() + 6 * 86400000), `MI-${stamp}`);
-      const reservedUnit = await createUnit(fidA, 'RESERVED', 'A_POS', new Date(Date.now() + 6 * 86400000), `MRS-${stamp}`);
-      const resv = await prisma.reservation.create({ data: { facilityId: fidA, status: 'ACTIVE' as any } });
-      await prisma.reservationItem.create({ data: { reservationId: resv.id, unitId: reservedUnit.id, isActive: true } });
+      const reservedUnit = await createUnit(
+        fidA,
+        'RESERVED',
+        'A_POS',
+        new Date(Date.now() + 6 * 86400000),
+        `MRS-${stamp}`,
+      );
+      const resv = await prisma.reservation.create({
+        data: { facilityId: fidA, status: ReservationStatus.ACTIVE },
+      });
+      await prisma.reservationItem.create({
+        data: { reservationId: resv.id, unitId: reservedUnit.id, isActive: true },
+      });
 
       const res = await request(app.getHttpServer())
         .get(`/api/v1/requests/${reqId}/matches?limitPerLine=50`)
         .set('Cookie', superAuth.cookie)
         .expect(200);
-      const line = res.body.data.lines[0];
+      const line = matchingResult(res).lines[0]!;
       expect(line.quantityNeeded).toBe(3);
       expect(line.quantityEligible).toBe(2);
       expect(line.shortfall).toBe(1);
-      const eligibleIds = line.candidates.filter((c: any) => c.eligible).map((c: any) => c.unitId);
+      const eligibleIds = line.candidates.filter((c) => c.eligible).map((c) => c.unitId);
       expect(eligibleIds).toEqual([sooner.id, later.id]); // FEFO
-      const reasonsById = Object.fromEntries(line.candidates.map((c: any) => [c.unitId, c.exclusionReasons]));
+      const reasonsById = Object.fromEntries(
+        line.candidates.map((c) => [c.unitId, c.exclusionReasons]),
+      );
       expect(reasonsById[reservedUnit.id]).toContain('RESERVED_OR_ACTIVELY_CLAIMED');
-      const quarantined = line.candidates.find((c: any) => c.exclusionReasons?.includes('STATE_QUARANTINED'));
+      const quarantined = line.candidates.find((c) =>
+        c.exclusionReasons?.includes('STATE_QUARANTINED'),
+      );
       expect(quarantined).toBeTruthy();
-      const recalled = line.candidates.find((c: any) => c.exclusionReasons?.includes('STATE_RECALLED'));
+      const recalled = line.candidates.find((c) => c.exclusionReasons?.includes('STATE_RECALLED'));
       expect(recalled).toBeTruthy();
     });
 
     it('excludes effectively expired AVAILABLE units', async () => {
       const reqId = await createRequestAsSuper(fidA, 'A_POS', 1);
-      const stale = await createUnit(fidA, 'AVAILABLE', 'A_POS', new Date(Date.now() - 60000), `MSTALE-${stamp}`);
-      const res = await request(app.getHttpServer()).get(`/api/v1/requests/${reqId}/matches`).set('Cookie', superAuth.cookie).expect(200);
-      const cand = res.body.data.lines[0].candidates.find((c: any) => c.unitId === stale.id);
+      const stale = await createUnit(
+        fidA,
+        'AVAILABLE',
+        'A_POS',
+        new Date(Date.now() - 60000),
+        `MSTALE-${stamp}`,
+      );
+      const res = await request(app.getHttpServer())
+        .get(`/api/v1/requests/${reqId}/matches`)
+        .set('Cookie', superAuth.cookie)
+        .expect(200);
+      const cand = matchingResult(res).lines[0]!.candidates.find((c) => c.unitId === stale.id);
       expect(cand?.eligible).toBe(false);
       expect(cand?.exclusionReasons).toContain('EFFECTIVELY_EXPIRED');
     });
 
     it('does not mutate inventory, reservations, or movements on repeated matching', async () => {
       const reqId = await createRequestAsSuper(fidA, 'A_POS', 1);
-      await createUnit(fidA, 'AVAILABLE', 'A_POS', new Date(Date.now() + 10 * 86400000), `MSNAP-${stamp}`);
-      const [unitsBefore, reservationsBefore, reservationItemsBefore, movementsBefore] = await Promise.all([
-        prisma.bloodComponentUnit.findMany({ where: { facilityId: fidA }, select: { id: true, state: true, updatedAt: true } }),
-        prisma.reservation.count({ where: { facilityId: fidA } }),
-        prisma.reservationItem.count({ where: { reservation: { facilityId: fidA } } }),
-        prisma.inventoryMovement.count({ where: { facilityId: fidA } }),
-      ]);
-      await request(app.getHttpServer()).get(`/api/v1/requests/${reqId}/matches`).set('Cookie', superAuth.cookie).expect(200);
-      await request(app.getHttpServer()).get(`/api/v1/requests/${reqId}/matches`).set('Cookie', superAuth.cookie).expect(200);
-      const [unitsAfter, reservationsAfter, reservationItemsAfter, movementsAfter] = await Promise.all([
-        prisma.bloodComponentUnit.findMany({ where: { facilityId: fidA }, select: { id: true, state: true, updatedAt: true } }),
-        prisma.reservation.count({ where: { facilityId: fidA } }),
-        prisma.reservationItem.count({ where: { reservation: { facilityId: fidA } } }),
-        prisma.inventoryMovement.count({ where: { facilityId: fidA } }),
-      ]);
+      await createUnit(
+        fidA,
+        'AVAILABLE',
+        'A_POS',
+        new Date(Date.now() + 10 * 86400000),
+        `MSNAP-${stamp}`,
+      );
+      const [unitsBefore, reservationsBefore, reservationItemsBefore, movementsBefore] =
+        await Promise.all([
+          prisma.bloodComponentUnit.findMany({
+            where: { facilityId: fidA },
+            select: { id: true, state: true, updatedAt: true },
+          }),
+          prisma.reservation.count({ where: { facilityId: fidA } }),
+          prisma.reservationItem.count({ where: { reservation: { facilityId: fidA } } }),
+          prisma.inventoryMovement.count({ where: { facilityId: fidA } }),
+        ]);
+      await request(app.getHttpServer())
+        .get(`/api/v1/requests/${reqId}/matches`)
+        .set('Cookie', superAuth.cookie)
+        .expect(200);
+      await request(app.getHttpServer())
+        .get(`/api/v1/requests/${reqId}/matches`)
+        .set('Cookie', superAuth.cookie)
+        .expect(200);
+      const [unitsAfter, reservationsAfter, reservationItemsAfter, movementsAfter] =
+        await Promise.all([
+          prisma.bloodComponentUnit.findMany({
+            where: { facilityId: fidA },
+            select: { id: true, state: true, updatedAt: true },
+          }),
+          prisma.reservation.count({ where: { facilityId: fidA } }),
+          prisma.reservationItem.count({ where: { reservation: { facilityId: fidA } } }),
+          prisma.inventoryMovement.count({ where: { facilityId: fidA } }),
+        ]);
       expect(unitsAfter).toEqual(unitsBefore);
       expect(reservationsAfter).toBe(reservationsBefore);
       expect(reservationItemsAfter).toBe(reservationItemsBefore);
@@ -344,14 +474,22 @@ describe('Request matching API (e2e, NON-CLINICAL fixtures)', () => {
   describe('policy availability', () => {
     it('returns MATCHING_POLICY_UNAVAILABLE for inactive policy', async () => {
       const reqId = await createRequestAsSuper(fidA, 'A_POS', 1);
-      await prisma.compatibilityRuleSet.update({ where: { id: ruleSetId }, data: { status: 'DRAFT' } });
+      await prisma.compatibilityRuleSet.update({
+        where: { id: ruleSetId },
+        data: { status: 'DRAFT' },
+      });
       try {
-        const res = await request(app.getHttpServer()).get(`/api/v1/requests/${reqId}/matches`).set('Cookie', superAuth.cookie);
+        const res = await request(app.getHttpServer())
+          .get(`/api/v1/requests/${reqId}/matches`)
+          .set('Cookie', superAuth.cookie);
         expect(res.status).toBe(409);
         expect(res.body.error.code).toBe('MATCHING_POLICY_UNAVAILABLE');
         expect(res.body.error.details?.reason).toBe('INACTIVE');
       } finally {
-        await prisma.compatibilityRuleSet.update({ where: { id: ruleSetId }, data: { status: 'ACTIVE' } });
+        await prisma.compatibilityRuleSet.update({
+          where: { id: ruleSetId },
+          data: { status: 'ACTIVE' },
+        });
       }
     });
 
@@ -362,7 +500,9 @@ describe('Request matching API (e2e, NON-CLINICAL fixtures)', () => {
       await prisma.compatibilityRule.deleteMany({ where: { ruleSetId } });
       await prisma.compatibilityRuleSet.delete({ where: { id: ruleSetId } });
       try {
-        const res = await request(app.getHttpServer()).get(`/api/v1/requests/${reqId}/matches`).set('Cookie', superAuth.cookie);
+        const res = await request(app.getHttpServer())
+          .get(`/api/v1/requests/${reqId}/matches`)
+          .set('Cookie', superAuth.cookie);
         expect(res.status).toBe(409);
         expect(res.body.error.code).toBe('MATCHING_POLICY_UNAVAILABLE');
       } finally {

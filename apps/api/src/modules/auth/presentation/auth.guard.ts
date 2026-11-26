@@ -38,8 +38,7 @@ export class AuthGuard implements CanActivate {
     if (!sessionToken) {
       throw authenticationRequiredError();
     }
-    const csrfToken =
-      (request.headers[CSRF_HEADER_NAME] as string | undefined) ?? null;
+    const csrfToken = (request.headers[CSRF_HEADER_NAME] as string | undefined) ?? null;
     const authenticated = await this.sessionService.validate(sessionToken, csrfToken);
     if (!authenticated) {
       throw authenticationRequiredError();

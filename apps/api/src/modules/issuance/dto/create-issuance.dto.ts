@@ -28,4 +28,15 @@ export class CreateIssuanceDto {
   @IsString()
   @MaxLength(200)
   idempotencyKey?: string;
+
+  /** Internal destination facility. Required before confirmation (ADR-059). */
+  @IsOptional()
+  @IsUUID()
+  destinationFacilityId?: string;
+
+  /** External pickup party or carrier reference when no internal facility applies. */
+  @IsOptional()
+  @IsString()
+  @MaxLength(200)
+  destinationReference?: string;
 }

@@ -5,11 +5,19 @@ import { PrismaService } from '../../../common/database/prisma.service';
 import { ExpiryService } from '../../inventory/application/expiry.service';
 import { ActorContext, canAtFacility } from '../../rbac/domain/policy';
 import { RequestRepository } from '../../requests/infrastructure/request.repository';
-import { requestNotFoundError, matchingPolicyUnavailableError, matchingRuleSetAmbiguousError } from '../../requests/domain/request.errors';
+import {
+  requestNotFoundError,
+  matchingPolicyUnavailableError,
+  matchingRuleSetAmbiguousError,
+} from '../../requests/domain/request.errors';
 import { selectActiveRuleSet } from '../domain/rule-set-policy';
 import { matchRequestLine } from '../domain/candidate-matcher';
 import { CompatibilityRuleSetRepository } from '../infrastructure/compatibility-rule-set.repository';
-import { CandidateUnitInput, MatchingResult, RequestLineMatchInput } from '../domain/matching.types';
+import {
+  CandidateUnitInput,
+  MatchingResult,
+  RequestLineMatchInput,
+} from '../domain/matching.types';
 
 export interface MatchesQuery {
   limitPerLine?: number;
@@ -53,7 +61,11 @@ export class MatchingService {
     });
   }
 
-  async getMatches(actor: ActorContext, requestId: string, query: MatchesQuery = {}): Promise<MatchingResult> {
+  async getMatches(
+    actor: ActorContext,
+    requestId: string,
+    query: MatchesQuery = {},
+  ): Promise<MatchingResult> {
     const request = await this.getScopedRequest(actor, requestId);
     const ruleSet = await this.resolveRuleSetOrThrow();
 

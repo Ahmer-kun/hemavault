@@ -28,6 +28,14 @@ export function canCancelIssuance(status: IssuanceStatus): boolean {
   return status === IssuanceStatus.CREATED;
 }
 
+/**
+ * Receipt is the forward-only handoff acknowledgement after confirmation
+ * (ADR-059). It never reopens or reverses a confirmed issuance.
+ */
+export function canReceiveIssuance(status: IssuanceStatus): boolean {
+  return status === IssuanceStatus.CONFIRMED;
+}
+
 export interface FulfillmentLine {
   quantityRequested: number;
   quantityReserved: number;

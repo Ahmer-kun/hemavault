@@ -17,10 +17,15 @@ for (const transition of REGISTRATION_TRANSITIONS) {
   ALLOWED_TARGETS.set(transition.from, targets);
 }
 
-export function canTransitionRegistration(from: RegistrationStatus, to: RegistrationStatus): boolean {
+export function canTransitionRegistration(
+  from: RegistrationStatus,
+  to: RegistrationStatus,
+): boolean {
   return ALLOWED_TARGETS.get(from)?.has(to) ?? false;
 }
 
-export function allowedRegistrationTargets(status: RegistrationStatus): readonly RegistrationStatus[] {
+export function allowedRegistrationTargets(
+  status: RegistrationStatus,
+): readonly RegistrationStatus[] {
   return ALLOWED_TARGETS.get(status) ? [...ALLOWED_TARGETS.get(status)!] : [];
 }

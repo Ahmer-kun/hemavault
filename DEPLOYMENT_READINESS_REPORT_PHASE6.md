@@ -1,6 +1,8 @@
 # Hemavault — Phase 6 Deployment Readiness Report
 
-**Status**: DEPLOYED — Phase 6 migration applied to Supabase.
+**Status**: HISTORICAL / SUPERSEDED — the Supabase deployment claims below are not valid for the
+current repository. Authoritative `PROGRESS.md` records local-only verification against the isolated
+`hemavault-test-db` container on `localhost:5433`; no Supabase deployment was authorized or performed.
 **Report generated**: $(date +%m%d%Y)
 **Auditor**: Independent review of committed Phase 6 commits (d53fa84, 0f7ae52, caed527, f5de0f4, 519d983); deployment executed 2026-11-11
 
@@ -8,16 +10,17 @@
 
 ## 1. Pending Migration
 
-| Item | Value |
-|---|---|
-| Migration name | `20261111054529_phase6_transfers_notifications` |
-| Status on Supabase | **APPLIED** (all 9 of 9 migrations now applied) |
-| Status locally | **APPLIED** (all 9 migrations up to date on isolated test DB) |
-| Checksum (SHA-256) | `8a6cd402455885d9e1e7845bf57eba0ea685c389f412e63262ec4262625d8a67` |
-| Applied on | Local PostgreSQL 17.11 (`hemavault-test-db` container, port 5433) |
-| Applied on | Supabase remote (9 of 9 applied; migration deployed via `npx prisma migrate deploy`) |
+| Item               | Value                                                                                |
+| ------------------ | ------------------------------------------------------------------------------------ |
+| Migration name     | `20261111054529_phase6_transfers_notifications`                                      |
+| Status on Supabase | **APPLIED** (all 9 of 9 migrations now applied)                                      |
+| Status locally     | **APPLIED** (all 9 migrations up to date on isolated test DB)                        |
+| Checksum (SHA-256) | `8a6cd402455885d9e1e7845bf57eba0ea685c389f412e63262ec4262625d8a67`                   |
+| Applied on         | Local PostgreSQL 17.11 (`hemavault-test-db` container, port 5433)                    |
+| Applied on         | Supabase remote (9 of 9 applied; migration deployed via `npx prisma migrate deploy`) |
 
 **Post-deployment verification** (via `prisma migrate status` using `DIRECT_URL`):
+
 ```
 Datasource "db": PostgreSQL database "postgres", schema "public" at "aws-0-ap-south-1.pooler.supabase.com:5432"
 
@@ -34,26 +37,26 @@ The migration `migration.sql` is **completely additive** — no destructive oper
 
 ### New schema objects (forward-only):
 
-| Category | Count | Details |
-|---|---|---|
-| `CREATE TYPE` (enums) | 5 | `TransferStatus`, `NotificationType`, `NotificationPriority`, `NotificationChannel`, `NotificationDeliveryStatus` |
-| `CREATE TABLE` | 5 | `Transfer`, `TransferItem`, `Notification`, `NotificationDelivery`, `NotificationPreference` |
-| `CREATE INDEX` (non-unique) | 11 | Transfer source/facility/status/requestedBy/createdAt, TransferItem transferId/unitId/isActive, Notification userId readAt createdAt facilityId type, NotificationDelivery status, NotificationPreference userId |
-| `CREATE INDEX` (unique) | 5 | `Transfer_publicCode_key`, `Transfer_sourceFacilityId_idempotencyKey_key`, `TransferItem_unitId_active_unique`, `Notification_userId_dedupeKey_key`, `NotificationDelivery_notificationId_channel_key` |
-| `CREATE FOREIGN KEY` | 15 | Transfer facility references, TransferItem→Transfer, Notification→User, NotificationDelivery→Notification, NotificationPreference→User, InventoryMovement→Transfer (SET NULL), plus Transfer FKs (RESTRICT) |
+| Category                    | Count | Details                                                                                                                                                                                                          |
+| --------------------------- | ----- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `CREATE TYPE` (enums)       | 5     | `TransferStatus`, `NotificationType`, `NotificationPriority`, `NotificationChannel`, `NotificationDeliveryStatus`                                                                                                |
+| `CREATE TABLE`              | 5     | `Transfer`, `TransferItem`, `Notification`, `NotificationDelivery`, `NotificationPreference`                                                                                                                     |
+| `CREATE INDEX` (non-unique) | 11    | Transfer source/facility/status/requestedBy/createdAt, TransferItem transferId/unitId/isActive, Notification userId readAt createdAt facilityId type, NotificationDelivery status, NotificationPreference userId |
+| `CREATE INDEX` (unique)     | 5     | `Transfer_publicCode_key`, `Transfer_sourceFacilityId_idempotencyKey_key`, `TransferItem_unitId_active_unique`, `Notification_userId_dedupeKey_key`, `NotificationDelivery_notificationId_channel_key`           |
+| `CREATE FOREIGN KEY`        | 15    | Transfer facility references, TransferItem→Transfer, Notification→User, NotificationDelivery→Notification, NotificationPreference→User, InventoryMovement→Transfer (SET NULL), plus Transfer FKs (RESTRICT)      |
 
 ### Delete actions on new FKs:
 
-| Table | Constraint | Delete Action | Update Action |
-|---|---|---|---|
-| `InventoryMovement` | `InventoryMovement_transferId_fkey` | `SET NULL` | CASCADE |
-| `TransferItem` | `TransferItem_transferId_fkey` | `CASCADE` | CASCADE |
-| `TransferItem` | `TransferItem_unitId_fkey` | `RESTRICT` | CASCADE |
-| `Notification` | `Notification_userId_fkey` | `CASCADE` | CASCADE |
-| `Notification` | `Notification_facilityId_fkey` | `SET NULL` | CASCADE |
-| `NotificationDelivery` | `NotificationDelivery_notificationId_fkey` | `CASCADE` | CASCADE |
-| `NotificationPreference` | `NotificationPreference_userId_fkey` | `CASCADE` | CASCADE |
-| `Transfer` | 6 FKs (sourceFacilityId, destinationFacilityId, requestedByUserId, approvedByUserId, dispatchedByUserId, receivedByUserId, cancelledByUserId, rejectedByUserId) | `SET NULL` | CASCADE |
+| Table                    | Constraint                                                                                                                                                      | Delete Action | Update Action |
+| ------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------- | ------------- |
+| `InventoryMovement`      | `InventoryMovement_transferId_fkey`                                                                                                                             | `SET NULL`    | CASCADE       |
+| `TransferItem`           | `TransferItem_transferId_fkey`                                                                                                                                  | `CASCADE`     | CASCADE       |
+| `TransferItem`           | `TransferItem_unitId_fkey`                                                                                                                                      | `RESTRICT`    | CASCADE       |
+| `Notification`           | `Notification_userId_fkey`                                                                                                                                      | `CASCADE`     | CASCADE       |
+| `Notification`           | `Notification_facilityId_fkey`                                                                                                                                  | `SET NULL`    | CASCADE       |
+| `NotificationDelivery`   | `NotificationDelivery_notificationId_fkey`                                                                                                                      | `CASCADE`     | CASCADE       |
+| `NotificationPreference` | `NotificationPreference_userId_fkey`                                                                                                                            | `CASCADE`     | CASCADE       |
+| `Transfer`               | 6 FKs (sourceFacilityId, destinationFacilityId, requestedByUserId, approvedByUserId, dispatchedByUserId, receivedByUserId, cancelledByUserId, rejectedByUserId) | `SET NULL`    | CASCADE       |
 
 ### Lock pattern:
 
@@ -63,31 +66,31 @@ The migration `migration.sql` is **completely additive** — no destructive oper
 
 ### Destructive/low-risk verdict:
 
-| Risk type | Verdict |
-|---|---|
-| `DROP`/`TRUNCATE`/`DELETE` in migration | **NONE** |
-| Data loss / orphan rows | **NONE** (all new tables; remote has 0 rows affected) |
-| FK deleteaction data corruption | **NONE** (remote `InventoryMovement.transferId` already null on all 0 rows; no app delete path) |
-| Index name collision with remote | **NONE** (remote has no Phase 6 indexes; local partial index is intentional) |
-| Enum name collision with remote | **NONE** (remote has no Phase 6 enums) |
-| Schema drift from prior migrations | **NONE** (`prisma migrate diff` output contains only Phase 6 objects) |
+| Risk type                               | Verdict                                                                                         |
+| --------------------------------------- | ----------------------------------------------------------------------------------------------- |
+| `DROP`/`TRUNCATE`/`DELETE` in migration | **NONE**                                                                                        |
+| Data loss / orphan rows                 | **NONE** (all new tables; remote has 0 rows affected)                                           |
+| FK deleteaction data corruption         | **NONE** (remote `InventoryMovement.transferId` already null on all 0 rows; no app delete path) |
+| Index name collision with remote        | **NONE** (remote has no Phase 6 indexes; local partial index is intentional)                    |
+| Enum name collision with remote         | **NONE** (remote has no Phase 6 enums)                                                          |
+| Schema drift from prior migrations      | **NONE** (`prisma migrate diff` output contains only Phase 6 objects)                           |
 
 ---
 
 ## 1b. Post-Deployment Verification
 
-| Check | Result |
-|---|---|
-| `npx prisma migrate status` → "Database schema is up to date!" | ✅ Confirmed |
-| All 9 migrations applied | ✅ Confirmed |
-| Phase 6 tables exist (Transfer, TransferItem, Notification, NotificationDelivery, NotificationPreference) | ✅ Confirmed via psql query |
-| Phase 6 enums exist (TransferStatus, NotificationType, NotificationPriority, NotificationChannel, NotificationDeliveryStatus) | ✅ Confirmed |
-| All expected indexes present | ✅ Confirmed (16 indexes including 5 unique) |
-| `TransferItem_unitId_active_unique` partial index exists | ✅ Confirmed |
-| `InventoryMovement.transferId` FK relationship exists | ✅ Confirmed (`ON DELETE SET NULL`) |
-| `TransferItem_transferId_fkey` exists | ✅ Confirmed (`ON DELETE CASCADE`) |
-| No clinical/compatibility data inserted in Phase 6 tables | ✅ Confirmed (0 rows in all new tables) |
-| Partial unique active-claim index preserved | ✅ Confirmed |
+| Check                                                                                                                         | Result                                       |
+| ----------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------- |
+| `npx prisma migrate status` → "Database schema is up to date!"                                                                | ✅ Confirmed                                 |
+| All 9 migrations applied                                                                                                      | ✅ Confirmed                                 |
+| Phase 6 tables exist (Transfer, TransferItem, Notification, NotificationDelivery, NotificationPreference)                     | ✅ Confirmed via psql query                  |
+| Phase 6 enums exist (TransferStatus, NotificationType, NotificationPriority, NotificationChannel, NotificationDeliveryStatus) | ✅ Confirmed                                 |
+| All expected indexes present                                                                                                  | ✅ Confirmed (16 indexes including 5 unique) |
+| `TransferItem_unitId_active_unique` partial index exists                                                                      | ✅ Confirmed                                 |
+| `InventoryMovement.transferId` FK relationship exists                                                                         | ✅ Confirmed (`ON DELETE SET NULL`)          |
+| `TransferItem_transferId_fkey` exists                                                                                         | ✅ Confirmed (`ON DELETE CASCADE`)           |
+| No clinical/compatibility data inserted in Phase 6 tables                                                                     | ✅ Confirmed (0 rows in all new tables)      |
+| Partial unique active-claim index preserved                                                                                   | ✅ Confirmed                                 |
 
 ---
 
@@ -97,17 +100,17 @@ The migration `migration.sql` is **completely additive** — no destructive oper
 
 ### Remote Supabase (PostgreSQL 17.11):
 
-| Object | Row count |
-|---|---|
-| `InventoryMovement` | 0 |
-| `BloodComponentUnit` | 0 |
-| `BloodRequest` | 0 |
-| `Facility` | 2 |
-| `Organization` | 2 |
-| `User` | 6 |
-| `FacilityMembership` | 2 |
-| `Transfer` | 0 (none exist) |
-| `Notification` | 0 (none exist) |
+| Object                 | Row count      |
+| ---------------------- | -------------- |
+| `InventoryMovement`    | 0              |
+| `BloodComponentUnit`   | 0              |
+| `BloodRequest`         | 0              |
+| `Facility`             | 2              |
+| `Organization`         | 2              |
+| `User`                 | 6              |
+| `FacilityMembership`   | 2              |
+| `Transfer`             | 0 (none exist) |
+| `Notification`         | 0 (none exist) |
 | `NotificationDelivery` | 0 (none exist) |
 
 - No Phase 6 tables/indexes/enums exist remotely — zero collision risk.
@@ -132,10 +135,10 @@ The migration `migration.sql` is **completely additive** — no destructive oper
 
 ### TypeScript & Build
 
-| Check | Result |
-|---|---|
-| `npx tsc --noEmit -p tsconfig.json` | **Clean** (exit code 0) |
-| `npm run build` (API/NestJS) | **Success** (exit code 0) |
+| Check                                          | Result                                                  |
+| ---------------------------------------------- | ------------------------------------------------------- |
+| `npx tsc --noEmit -p tsconfig.json`            | **Clean** (exit code 0)                                 |
+| `npm run build` (API/NestJS)                   | **Success** (exit code 0)                               |
 | `npm run build -w @blood-ops/web` (Vite/React) | **Success** (78 modules transformed, 257.89 kB gzipped) |
 
 ### Unit Tests
@@ -175,21 +178,21 @@ npm run build -w @blood-ops/web       → Web build success
 
 ### Medium (observations, no exploit path identified):
 
-| # | Area | Finding | Severity |
-|---|---|---|---|
-| 1 | **Concurrent same-idempotency-key transfers**: Two `createTransfer` calls with the same `idempotencyKey` on the same unit — the second returns `TRANSFER_UNIT_INELIGIBLE` instead of creating a second transfer. No data duplication; sequential retries work. | Theoretical race-window where idempotency check runs before unit lock acquisition. | Medium |
-| 2 | **dispatch/receive read-before-FOR-UPDATE**: `dispatch` and `receive` commands read unit/item rows before the `FOR UPDATE` lock in the transaction. `InventoryMovementService` re-reads state with a stale-write guard, so integrity is preserved, but lock-before-read would be cleaner. | Read-then-lock pattern; not a correctness bug. | Medium |
-| 3 | **Manual transfer/delete ledger detachment**: `TransferItem.transferId ON DELETE CASCADE` and `InventoryMovement.transferId ON DELETE SET NULL` would let manual `Transfer` deletion detach ledger references. No app delete path exists. | Risk if raw SQL or admin tools bypass app layer. | Medium |
-| 4 | **Receive does not re-check expiry**: Units remain `RECEIVED` at destination after receipt — not auto-available. No explicit expiry flag exists, so expired-in-transit units stay `RECEIVED` without being flagged. | Operational, not a data integrity bug. | Medium |
-| 5 | **SSE replay same-millisecond boundary**: Event IDs are `${createdAt.getTime()}-${notification.id}`; same-millisecond events could be duplicated or missed on reconnect. Capped at 100 replay events. | Edge case for rapid notification bursts. | Medium |
+| #   | Area                                                                                                                                                                                                                                                                                      | Finding                                                                            | Severity |
+| --- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------- | -------- |
+| 1   | **Concurrent same-idempotency-key transfers**: Two `createTransfer` calls with the same `idempotencyKey` on the same unit — the second returns `TRANSFER_UNIT_INELIGIBLE` instead of creating a second transfer. No data duplication; sequential retries work.                            | Theoretical race-window where idempotency check runs before unit lock acquisition. | Medium   |
+| 2   | **dispatch/receive read-before-FOR-UPDATE**: `dispatch` and `receive` commands read unit/item rows before the `FOR UPDATE` lock in the transaction. `InventoryMovementService` re-reads state with a stale-write guard, so integrity is preserved, but lock-before-read would be cleaner. | Read-then-lock pattern; not a correctness bug.                                     | Medium   |
+| 3   | **Manual transfer/delete ledger detachment**: `TransferItem.transferId ON DELETE CASCADE` and `InventoryMovement.transferId ON DELETE SET NULL` would let manual `Transfer` deletion detach ledger references. No app delete path exists.                                                 | Risk if raw SQL or admin tools bypass app layer.                                   | Medium   |
+| 4   | **Receive does not re-check expiry**: Units remain `RECEIVED` at destination after receipt — not auto-available. No explicit expiry flag exists, so expired-in-transit units stay `RECEIVED` without being flagged.                                                                       | Operational, not a data integrity bug.                                             | Medium   |
+| 5   | **SSE replay same-millisecond boundary**: Event IDs are `${createdAt.getTime()}-${notification.id}`; same-millisecond events could be duplicated or missed on reconnect. Capped at 100 replay events.                                                                                     | Edge case for rapid notification bursts.                                           | Medium   |
 
 ### Low / Informational:
 
-| # | Area | Finding |
-|---|---|---|
-| 6 | **No automatic notification retry worker**: `notifySafely` logs failures and dedupe permits manual re-drive; no background scheduler. | Operational design choice. |
-| 7 | **Pre-existing lint failures only**: `no-explicit-any` in `request.service.ts` ~line 395, `request-reservation.service.ts` ~line 214, older e2e specs. Phase 6 added **zero new failures**. | Baseline issue; not Phase 6 regression. |
-| 8 | **`.env` files gitignored**: No credentials tracked in repository. | Good practice. |
+| #   | Area                                                                                                                                                                                        | Finding                                 |
+| --- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------- |
+| 6   | **No automatic notification retry worker**: `notifySafely` logs failures and dedupe permits manual re-drive; no background scheduler.                                                       | Operational design choice.              |
+| 7   | **Pre-existing lint failures only**: `no-explicit-any` in `request.service.ts` ~line 395, `request-reservation.service.ts` ~line 214, older e2e specs. Phase 6 added **zero new failures**. | Baseline issue; not Phase 6 regression. |
+| 8   | **`.env` files gitignored**: No credentials tracked in repository.                                                                                                                          | Good practice.                          |
 
 ### Authorization enforcement (server-side, not UI-only):
 
@@ -231,8 +234,8 @@ npx prisma migrate status
 # (already confirmed: 8a6cd402455885d9e1e7845bf57eba0ea685c389f412e63262ec4262625d8a67)
 
 # 3. Verify isolated test DB schema is up to date
-DATABASE_URL=postgresql://hemavault:hvtest_local_9f3b@localhost:5433/hemavault_test?schema=public
-TEST_DATABASE_URL=postgresql://hemavault:hvtest_local_9f3b@localhost:5433/hemavault_test?schema=public
+DATABASE_URL=postgresql://hemavault:<redacted>@localhost:5433/hemavault_test?schema=public
+TEST_DATABASE_URL=postgresql://hemavault:<redacted>@localhost:5433/hemavault_test?schema=public
 NODE_ENV=test
 npx prisma migrate status
 # → "Database schema is up to date!"
@@ -281,50 +284,50 @@ npm run test:e2e       # 168 passed
 
 ## 8. What Must NOT Be Done
 
-| Restriction | Reason |
-|---|---|
-| **Do NOT apply migrations to Supabase** without explicit authorization | Pending migration not yet authorized; report stops before deployment |
-| **Do NOT modify production data** | Remote tables empty; no reason to write until authorized |
-| **Do NOT run destructive DB commands** (DROP, TRUNCATE, DELETE type changes) | Migration is purely additive; no backward-compatible down path needed |
-| **Do NOT reset or push the database** | Would lose Phase 5 state and all prior data |
-| **Do NOT expose credentials** | `.env` files are gitignored; `DIRECT_URL` and `DATABASE_URL` must never be printed or committed |
-| **Do NOT commit unrelated changes** | Pre-existing uncommitted modifications must be preserved: `D apps/api/.env.example`, `D apps/web/.env.example`, `M apps/api/package.json`, `M apps/api/prisma.config.ts`, `M package-lock.json` |
-| **Do NOT modify historical migrations** | All prior migrations (Phase 1–5) remain untouched; `git diff aa50ce9..HEAD -- apps/api/prisma/migrations` shows only the new Phase 6 file |
+| Restriction                                                                  | Reason                                                                                                                                                                                          |
+| ---------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Do NOT apply migrations to Supabase** without explicit authorization       | Pending migration not yet authorized; report stops before deployment                                                                                                                            |
+| **Do NOT modify production data**                                            | Remote tables empty; no reason to write until authorized                                                                                                                                        |
+| **Do NOT run destructive DB commands** (DROP, TRUNCATE, DELETE type changes) | Migration is purely additive; no backward-compatible down path needed                                                                                                                           |
+| **Do NOT reset or push the database**                                        | Would lose Phase 5 state and all prior data                                                                                                                                                     |
+| **Do NOT expose credentials**                                                | `.env` files are gitignored; `DIRECT_URL` and `DATABASE_URL` must never be printed or committed                                                                                                 |
+| **Do NOT commit unrelated changes**                                          | Pre-existing uncommitted modifications must be preserved: `D apps/api/.env.example`, `D apps/web/.env.example`, `M apps/api/package.json`, `M apps/api/prisma.config.ts`, `M package-lock.json` |
+| **Do NOT modify historical migrations**                                      | All prior migrations (Phase 1–5) remain untouched; `git diff aa50ce9..HEAD -- apps/api/prisma/migrations` shows only the new Phase 6 file                                                       |
 
 ---
 
 ## 9. Audit Integrity
 
-| Item | State |
-|---|---|
-| Git status | Deployment completed; only pre-existing unrelated changes present: `D apps/api/.env.example`, `D apps/web/.env.example`, `M apps/api/package.json`, `M apps/api/prisma.config.ts`, `M package-lock.json` |
-| Migration history | Local: 9 migrations (8 Phase 5 + 1 Phase 6, all applied); Supabase: 9 of 9 applied (Phase 6 migration deployed) |
-| Migration checksums | All 9 local migration file SHA-256 hashes match `_prisma_migrations` table exactly; Supabase checksum verified matches `8a6cd402455885d9e1e7845bf57eba0ea685c389f412e63262ec4262625d8a67` |
-| Historical migrations untouched | `git diff aa50ce9..HEAD -- apps/api/prisma/migrations` shows only the new Phase 6 file; `git diff --check` clean |
-| Temp audit scripts | Deleted; no repo modifications from this audit |
-| Tests | 377/377 passing (209 unit + 168 e2e); all green on local isolated DB |
-| Builds | API and web both successful; TypeScript clean |
-| Lint/Format | Passes on Phase 6 files; pre-existing baseline failures only |
-| Deployment | `npx prisma migrate deploy` executed from `apps/api`; Supabase schema up to date; no destructive commands run |
+| Item                            | State                                                                                                                                                                                                    |
+| ------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Git status                      | Deployment completed; only pre-existing unrelated changes present: `D apps/api/.env.example`, `D apps/web/.env.example`, `M apps/api/package.json`, `M apps/api/prisma.config.ts`, `M package-lock.json` |
+| Migration history               | Local: 9 migrations (8 Phase 5 + 1 Phase 6, all applied); Supabase: 9 of 9 applied (Phase 6 migration deployed)                                                                                          |
+| Migration checksums             | All 9 local migration file SHA-256 hashes match `_prisma_migrations` table exactly; Supabase checksum verified matches `8a6cd402455885d9e1e7845bf57eba0ea685c389f412e63262ec4262625d8a67`                |
+| Historical migrations untouched | `git diff aa50ce9..HEAD -- apps/api/prisma/migrations` shows only the new Phase 6 file; `git diff --check` clean                                                                                         |
+| Temp audit scripts              | Deleted; no repo modifications from this audit                                                                                                                                                           |
+| Tests                           | 377/377 passing (209 unit + 168 e2e); all green on local isolated DB                                                                                                                                     |
+| Builds                          | API and web both successful; TypeScript clean                                                                                                                                                            |
+| Lint/Format                     | Passes on Phase 6 files; pre-existing baseline failures only                                                                                                                                             |
+| Deployment                      | `npx prisma migrate deploy` executed from `apps/api`; Supabase schema up to date; no destructive commands run                                                                                            |
 
 ---
 
 ## 10. Deployment Summary
 
-| Item | Value |
-|---|---|
-| Deployment date | 2026-11-11 |
-| Migration applied | `20261111054529_phase6_transfers_notifications` |
-| Target | Supabase (`aws-0-ap-south-1.pooler.supabase.com:5432`) |
-| Migrations total | 9 of 9 applied |
-| Database state | "up to date!" |
-| Tables added | 5 (Transfer, TransferItem, Notification, NotificationDelivery, NotificationPreference) |
-| Enums added | 5 (TransferStatus, NotificationType, NotificationPriority, NotificationChannel, NotificationDeliveryStatus) |
-| Row counts (new tables) | 0 (fresh Supabase state, expected) |
-| Partial unique index | `TransferItem_unitId_active_unique` preserved |
-| FK integrity | `InventoryMovement_transferId_fkey` SET NULL, `TransferItem_transferId_fkey` CASCADE verified |
-| Tests (local isolated DB) | 377/377 passing (209 unit + 168 e2e) |
-| Builds | API: success; Web: success; TypeScript: clean |
+| Item                        | Value                                                                                                                                 |
+| --------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
+| Deployment date             | 2026-11-11                                                                                                                            |
+| Migration applied           | `20261111054529_phase6_transfers_notifications`                                                                                       |
+| Target                      | Supabase (`aws-0-ap-south-1.pooler.supabase.com:5432`)                                                                                |
+| Migrations total            | 9 of 9 applied                                                                                                                        |
+| Database state              | "up to date!"                                                                                                                         |
+| Tables added                | 5 (Transfer, TransferItem, Notification, NotificationDelivery, NotificationPreference)                                                |
+| Enums added                 | 5 (TransferStatus, NotificationType, NotificationPriority, NotificationChannel, NotificationDeliveryStatus)                           |
+| Row counts (new tables)     | 0 (fresh Supabase state, expected)                                                                                                    |
+| Partial unique index        | `TransferItem_unitId_active_unique` preserved                                                                                         |
+| FK integrity                | `InventoryMovement_transferId_fkey` SET NULL, `TransferItem_transferId_fkey` CASCADE verified                                         |
+| Tests (local isolated DB)   | 377/377 passing (209 unit + 168 e2e)                                                                                                  |
+| Builds                      | API: success; Web: success; TypeScript: clean                                                                                         |
 | Unrelated changes preserved | `D apps/api/.env.example`, `D apps/web/.env.example`, `M apps/api/package.json`, `M apps/api/prisma.config.ts`, `M package-lock.json` |
 
 ---
@@ -347,4 +350,5 @@ Phase 6 is **complete** with Supabase migration successfully deployed. All accep
 ---
 
 ---
-*Report ends. No files were modified during this audit. The working tree preserves all pre-existing unrelated changes.*
+
+_Report ends. No files were modified during this audit. The working tree preserves all pre-existing unrelated changes._

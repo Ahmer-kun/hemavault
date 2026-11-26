@@ -35,7 +35,12 @@ const ALLOWED_TRANSITIONS: Record<UnitState, Set<UnitState>> = {
   [UnitState.IN_TRANSIT]: new Set([UnitState.RECEIVED]),
   [UnitState.RECEIVED]: new Set([UnitState.RECEIVED_BY_DESTINATION]),
   [UnitState.RECEIVED_BY_DESTINATION]: new Set([UnitState.CLOSED]),
-  [UnitState.ISSUED]: new Set([UnitState.USED, UnitState.CLOSED]),
+  // Issuance receipt is a forward-only handoff acknowledgement (ADR-059).
+  [UnitState.ISSUED]: new Set([
+    UnitState.RECEIVED_BY_DESTINATION,
+    UnitState.USED,
+    UnitState.CLOSED,
+  ]),
   [UnitState.EXPIRED]: new Set(),
   [UnitState.DISCARDED]: new Set(),
   [UnitState.RECALLED]: new Set(),

@@ -48,7 +48,9 @@ describe('donation state machine', () => {
   });
 
   it('exposes only legal target states', () => {
-    expect([...allowedDonationTargets('SCREENING')].sort()).toEqual(['QUARANTINED', 'REJECTED'].sort());
+    expect([...allowedDonationTargets('SCREENING')].sort()).toEqual(
+      ['QUARANTINED', 'REJECTED'].sort(),
+    );
     expect(allowedDonationTargets('CHECKED_IN')).toEqual(['COLLECTED']);
     expect(allowedDonationTargets('REJECTED')).toEqual([]);
   });

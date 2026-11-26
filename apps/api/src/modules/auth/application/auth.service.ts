@@ -86,9 +86,7 @@ export class AuthService {
     const normalizedEmail = email.trim().toLowerCase();
     const passwordHash = await this.passwordHasher.hash(password);
     const tokenValue = generateOpaqueToken();
-    const expiresAt = new Date(
-      Date.now() + this.config.emailVerifyTokenTtlSeconds * 1000,
-    );
+    const expiresAt = new Date(Date.now() + this.config.emailVerifyTokenTtlSeconds * 1000);
 
     const existing = await this.repository.findUserByEmail(normalizedEmail);
     if (existing) {
@@ -261,9 +259,7 @@ export class AuthService {
     const user = await this.repository.findUserByEmail(normalizedEmail);
     if (user) {
       const tokenValue = generateOpaqueToken();
-      const expiresAt = new Date(
-        Date.now() + this.config.passwordResetTokenTtlSeconds * 1000,
-      );
+      const expiresAt = new Date(Date.now() + this.config.passwordResetTokenTtlSeconds * 1000);
       await this.repository.createPasswordResetToken({
         userId: user.id,
         tokenHash: hashToken(tokenValue),
@@ -299,8 +295,15 @@ export class AuthService {
       throw resetTokenInvalidError();
     }
     const passwordHash = await this.passwordHasher.hash(newPassword);
-    await this.repository.markPasswordResetUsed(record.id);
-    await this.repository.resetPasswordAndRevokeSessions(user.id, passwordHash);
+    const consumed = await this.repository.consumePasswordReset({
+      tokenId: record.id,
+      userId: user.id,
+      passwordHash,
+    });
+    if (!consumed) {
+      // Another request consumed the token between lookup and consumption.
+      throw resetTokenInvalidError();
+    }
 
     await this.auditService.record({
       actorUserId: user.id,

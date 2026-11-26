@@ -4,7 +4,7 @@ import { Throttle } from '@nestjs/throttler';
 import type { Response } from 'express';
 import { AppConfigService } from '../../../common/config/app-config.service';
 import { AuthService, RequestContext, SafeUser } from '../application/auth.service';
-import { SESSION_COOKIE_NAME } from '../domain/auth.constants';
+import { CSRF_COOKIE_NAME, SESSION_COOKIE_NAME } from '../domain/auth.constants';
 import { CurrentSession, Public } from './auth.guard';
 import { CsrfGuard } from './csrf.guard';
 import {
@@ -73,11 +73,17 @@ export class AuthController {
   ): Promise<Envelope<LoginData>> {
     const currentSessionToken =
       (req.cookies as Record<string, string> | undefined)?.[SESSION_COOKIE_NAME] ?? null;
-    const result = await this.authService.login(body.email, body.password, this.context(req), currentSessionToken);
+    const result = await this.authService.login(
+      body.email,
+      body.password,
+      this.context(req),
+      currentSessionToken,
+    );
     if (result.rotated) {
       this.clearSessionCookie(res);
     }
     this.setSessionCookie(res, result.sessionToken, result.expiresAt);
+    this.setCsrfCookie(res, result.csrfToken, result.expiresAt);
     return {
       data: {
         user: result.user,
@@ -99,8 +105,13 @@ export class AuthController {
     @CurrentSession() session: AuthenticatedSession,
     @Res({ passthrough: true }) res: Response,
   ): Promise<Envelope<{ message: string }>> {
-    const result = await this.authService.logout(session.user.id, session.sessionId, this.context(req));
+    const result = await this.authService.logout(
+      session.user.id,
+      session.sessionId,
+      this.context(req),
+    );
     this.clearSessionCookie(res);
+    this.clearCsrfCookie(res);
     return { data: result, meta: { requestId: req.requestId } };
   }
 
@@ -116,6 +127,7 @@ export class AuthController {
   ): Promise<Envelope<{ message: string }>> {
     const result = await this.authService.logoutAll(session.user.id, this.context(req));
     this.clearSessionCookie(res);
+    this.clearCsrfCookie(res);
     return { data: result, meta: { requestId: req.requestId } };
   }
 
@@ -133,6 +145,7 @@ export class AuthController {
   }
 
   @Public()
+  @Throttle({ default: { limit: 5, ttl: 60_000 } })
   @Post('reset-password')
   @HttpCode(200)
   @ApiOperation({ summary: 'Set a new password using a reset token.' })
@@ -177,6 +190,31 @@ export class AuthController {
   private clearSessionCookie(res: Response): void {
     res.clearCookie(SESSION_COOKIE_NAME, {
       httpOnly: true,
+      secure: this.config.cookieSecure,
+      sameSite: 'lax',
+      path: '/',
+    });
+  }
+
+  /**
+   * The CSRF token is deliberately readable by the web client (double-submit transport).
+   * It is not an authentication token: the server still compares the `X-CSRF-Token` header
+   * with the hash stored on the session record on every state-changing request.
+   */
+  private setCsrfCookie(res: Response, token: string, expiresAt: Date): void {
+    res.cookie(CSRF_COOKIE_NAME, token, {
+      httpOnly: false,
+      secure: this.config.cookieSecure,
+      sameSite: 'lax',
+      path: '/',
+      expires: expiresAt,
+      priority: 'high',
+    });
+  }
+
+  private clearCsrfCookie(res: Response): void {
+    res.clearCookie(CSRF_COOKIE_NAME, {
+      httpOnly: false,
       secure: this.config.cookieSecure,
       sameSite: 'lax',
       path: '/',

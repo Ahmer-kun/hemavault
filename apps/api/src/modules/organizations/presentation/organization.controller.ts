@@ -13,7 +13,11 @@ import {
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { CsrfGuard } from '../../auth/presentation/csrf.guard';
 import type { AuthenticatedRequest } from '../../auth/presentation/authenticated-request';
-import { CurrentActor, RequireAnywhere, RequireGlobal } from '../../rbac/presentation/permissions.decorators';
+import {
+  CurrentActor,
+  RequireAnywhere,
+  RequireGlobal,
+} from '../../rbac/presentation/permissions.decorators';
 import type { ActorContext } from '../../rbac/domain/policy';
 import {
   OrganizationService,

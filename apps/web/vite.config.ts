@@ -16,5 +16,8 @@ export default defineConfig({
     environment: 'jsdom',
     setupFiles: ['./src/test/setup.ts'],
     include: ['src/**/*.test.ts', 'src/**/*.test.tsx'],
+    // Component tests can be delayed by concurrent local verification work;
+    // keep the default assertions but allow realistic scheduling headroom.
+    testTimeout: 15_000,
   },
 });

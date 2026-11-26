@@ -27,11 +27,15 @@ describe('selectActiveRuleSet (ADR-018/ADR-040)', () => {
   });
 
   it('rejects inactive rule sets', () => {
-    expect(selectActiveRuleSet([rs({ status: 'DRAFT' })], { allowNonClinicalFixturesInTest: true })).toEqual({
+    expect(
+      selectActiveRuleSet([rs({ status: 'DRAFT' })], { allowNonClinicalFixturesInTest: true }),
+    ).toEqual({
       ok: false,
       reason: 'INACTIVE',
     });
-    expect(selectActiveRuleSet([rs({ status: 'RETIRED' })], { allowNonClinicalFixturesInTest: true })).toEqual({
+    expect(
+      selectActiveRuleSet([rs({ status: 'RETIRED' })], { allowNonClinicalFixturesInTest: true }),
+    ).toEqual({
       ok: false,
       reason: 'INACTIVE',
     });

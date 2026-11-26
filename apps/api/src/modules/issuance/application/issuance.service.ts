@@ -1,6 +1,7 @@
 import { HttpStatus, Injectable, Optional } from '@nestjs/common';
 import {
   BloodRequestStatus,
+  FacilityStatus,
   InventoryMovementType,
   IssuanceStatus,
   NotificationType,
@@ -20,6 +21,7 @@ import { NotificationService } from '../../notifications/application/notificatio
 import {
   canCancelIssuance,
   canConfirmIssuance,
+  canReceiveIssuance,
   computeRequestFulfillmentStatus,
   isRequestIssuable,
 } from '../domain/issuance-workflow';
@@ -32,6 +34,13 @@ export interface IssuanceContext {
 
 export interface CreateIssuanceInput {
   items: Array<{ reservationItemId: string }>;
+  idempotencyKey?: string | null;
+  destinationFacilityId?: string | null;
+  destinationReference?: string | null;
+}
+
+export interface ReceiveIssuanceInput {
+  receiptReference?: string | null;
   idempotencyKey?: string | null;
 }
 
@@ -50,6 +59,7 @@ const ISSUANCE_INCLUDE = {
   },
   reservation: { select: { id: true, status: true, ruleSetVersion: true } },
   facility: { select: { id: true, name: true, code: true } },
+  destinationFacility: { select: { id: true, name: true, code: true } },
   items: {
     include: {
       unit: {
@@ -67,14 +77,31 @@ const ISSUANCE_INCLUDE = {
     },
     orderBy: { createdAt: 'asc' as const },
   },
+  receipts: { orderBy: { receivedAt: 'desc' as const }, take: 1 },
 } satisfies Prisma.IssuanceInclude;
 
-function conflict(code: string, message: string, details: Record<string, unknown> = {}): AppHttpException {
+function conflict(
+  code: string,
+  message: string,
+  details: Record<string, unknown> = {},
+): AppHttpException {
   return new AppHttpException(HttpStatus.CONFLICT, code, message, details);
 }
 
-function badRequest(code: string, message: string, details: Record<string, unknown> = {}): AppHttpException {
+function badRequest(
+  code: string,
+  message: string,
+  details: Record<string, unknown> = {},
+): AppHttpException {
   return new AppHttpException(HttpStatus.BAD_REQUEST, code, message, details);
+}
+
+function unprocessable(
+  code: string,
+  message: string,
+  details: Record<string, unknown> = {},
+): AppHttpException {
+  return new AppHttpException(HttpStatus.UNPROCESSABLE_ENTITY, code, message, details);
 }
 
 function notFound(code: string, message: string): AppHttpException {
@@ -170,12 +197,22 @@ export class IssuanceService {
     );
   }
 
+  private canReceive(actor: ActorContext, facilityId: string): boolean {
+    return (
+      canGlobally(actor, 'issuance.receive') || canAtFacility(actor, facilityId, 'issuance.receive')
+    );
+  }
+
   private assertCanIssue(actor: ActorContext, facilityId: string): void {
     if (!this.canIssue(actor, facilityId)) throw requestNotFound();
   }
 
   private assertCanRead(actor: ActorContext, facilityId: string): void {
     if (!this.canRead(actor, facilityId)) throw requestNotFound();
+  }
+
+  private assertCanReceive(actor: ActorContext, facilityId: string): void {
+    if (!facilityId || !this.canReceive(actor, facilityId)) throw issuanceNotFound();
   }
 
   async listForRequest(actor: ActorContext, requestId: string) {
@@ -241,6 +278,32 @@ export class IssuanceService {
     });
     if (!request) throw requestNotFound();
     this.assertCanIssue(actor, request.facilityId);
+
+    const sourceFacility = await this.prisma.facility.findUnique({
+      where: { id: request.facilityId },
+      select: { organizationId: true, status: true },
+    });
+    if (!sourceFacility) throw requestNotFound();
+    const destinationFacilityId: string | null = input.destinationFacilityId ?? null;
+    if (destinationFacilityId) {
+      const destinationFacility = await this.prisma.facility.findUnique({
+        where: { id: destinationFacilityId },
+        select: { organizationId: true, status: true },
+      });
+      if (!destinationFacility || destinationFacility.status !== FacilityStatus.ACTIVE) {
+        throw notFound(
+          'ISSUANCE_DESTINATION_FACILITY_NOT_FOUND',
+          'The destination facility could not be found.',
+        );
+      }
+      if (destinationFacility.organizationId !== sourceFacility.organizationId) {
+        throw badRequest(
+          'ISSUANCE_DESTINATION_ORGANIZATION_MISMATCH',
+          'Issuance destination must belong to the source facility organization.',
+        );
+      }
+    }
+
     if (!isRequestIssuable(request.status)) {
       throw conflict(
         'REQUEST_NOT_ISSUABLE',
@@ -314,10 +377,7 @@ export class IssuanceService {
           }
           const reservationId = reservationIds[0]!;
           await this.lockReservations(tx, reservationIds);
-          await this.lockUnits(
-            tx,
-            [...new Set(items.map((item) => item.unitId))].sort(),
-          );
+          await this.lockUnits(tx, [...new Set(items.map((item) => item.unitId))].sort());
 
           // Re-read after locking so validation sees the committed state.
           const lockedItems = await tx.reservationItem.findMany({
@@ -371,6 +431,8 @@ export class IssuanceService {
               issuedByUserId: actor.userId,
               status: IssuanceStatus.CREATED,
               ruleSetVersion: reservation.ruleSetVersion,
+              destinationFacilityId,
+              destinationReference: input.destinationReference ?? null,
               idempotencyKey: input.idempotencyKey ?? null,
               metadata: {
                 itemCount: sortedIds.length,
@@ -431,6 +493,8 @@ export class IssuanceService {
         unitIds: issuance.items.map((item) => item.unitId),
         requestStatus: request.status,
         ruleSetVersion: issuance.ruleSetVersion,
+        destinationFacilityId: issuance.destinationFacilityId,
+        destinationReference: issuance.destinationReference,
       },
     });
 
@@ -447,9 +511,7 @@ export class IssuanceService {
         domainRequestId: request.id,
         unitCount: issuance.items.length,
       },
-      facilityRecipients: [
-        { facilityId: issuance.facilityId, permissions: ['request.fulfill'] },
-      ],
+      facilityRecipients: [{ facilityId: issuance.facilityId, permissions: ['request.fulfill'] }],
       excludeUserIds: [actor.userId],
       auditContext: ctx,
     });
@@ -491,7 +553,13 @@ export class IssuanceService {
         const locked = lockedIssuance[0];
         if (!locked) throw issuanceNotFound();
         if (locked.status === IssuanceStatus.CONFIRMED) {
-          return { issuanceId, idempotent: true, unitIds: [] as string[], requestId: null as string | null, requestStatus: null as BloodRequestStatus | null };
+          return {
+            issuanceId,
+            idempotent: true,
+            unitIds: [] as string[],
+            requestId: null as string | null,
+            requestStatus: null as BloodRequestStatus | null,
+          };
         }
         if (!canConfirmIssuance(locked.status)) {
           throw conflict(
@@ -511,10 +579,22 @@ export class IssuanceService {
         }
         const issuanceRow = await tx.issuance.findUniqueOrThrow({
           where: { id: issuanceId },
-          select: { id: true, requestId: true, reservationId: true, facilityId: true },
+          select: {
+            id: true,
+            requestId: true,
+            reservationId: true,
+            facilityId: true,
+            destinationFacilityId: true,
+          },
         });
         if (!issuanceRow.requestId || !issuanceRow.reservationId) {
           throw conflict('ISSUANCE_NOT_LINKED', 'Issuance is not linked to a request reservation.');
+        }
+        if (!issuanceRow.destinationFacilityId) {
+          throw unprocessable(
+            'ISSUANCE_DESTINATION_REQUIRED',
+            'An internal destination facility is required before an issuance can be confirmed.',
+          );
         }
 
         const lockedRequest = await this.lockRequest(tx, issuanceRow.requestId);
@@ -660,7 +740,13 @@ export class IssuanceService {
 
         await tx.issuance.update({
           where: { id: issuanceId },
-          data: { status: IssuanceStatus.CONFIRMED, confirmedAt: now, issuedAt: now },
+          data: {
+            status: IssuanceStatus.CONFIRMED,
+            confirmedAt: now,
+            issuedAt: now,
+            handoffAt: now,
+            handoffByUserId: actor.userId,
+          },
         });
 
         return {
@@ -734,6 +820,280 @@ export class IssuanceService {
           auditContext: ctx,
         });
       }
+    }
+
+    return { issuance, idempotent: result.idempotent };
+  }
+
+  async receive(
+    actor: ActorContext,
+    issuanceId: string,
+    input: ReceiveIssuanceInput,
+    ctx: IssuanceContext,
+  ): Promise<{ issuance: unknown; idempotent: boolean }> {
+    const existing = await this.prisma.issuance.findUnique({
+      where: { id: issuanceId },
+      select: {
+        id: true,
+        facilityId: true,
+        destinationFacilityId: true,
+        status: true,
+        requestId: true,
+      },
+    });
+    if (!existing) throw issuanceNotFound();
+    this.assertCanReceive(actor, existing.destinationFacilityId ?? '');
+
+    if (input.idempotencyKey) {
+      const receipt = await this.prisma.issuanceReceipt.findUnique({
+        where: {
+          facilityId_idempotencyKey: {
+            facilityId: existing.destinationFacilityId!,
+            idempotencyKey: input.idempotencyKey,
+          },
+        },
+        include: { issuance: { include: ISSUANCE_INCLUDE } },
+      });
+      if (receipt) {
+        if (receipt.issuanceId !== issuanceId) {
+          throw conflict(
+            'IDEMPOTENCY_KEY_CONFLICT',
+            'The idempotency key was already used for a different issuance receipt.',
+          );
+        }
+        return { issuance: receipt.issuance, idempotent: true };
+      }
+    }
+
+    if (existing.status === IssuanceStatus.RECEIVED_BY_DESTINATION) {
+      const issuance = await this.prisma.issuance.findUnique({
+        where: { id: issuanceId },
+        include: ISSUANCE_INCLUDE,
+      });
+      return { issuance, idempotent: true };
+    }
+    if (!canReceiveIssuance(existing.status)) {
+      throw conflict(
+        'ISSUANCE_NOT_RECEIVABLE',
+        `Issuance status ${existing.status} cannot be received.`,
+        { status: existing.status },
+      );
+    }
+
+    let result: { idempotent: boolean; unitIds: string[]; requestId: string | null };
+    try {
+      result = await this.prisma.$transaction(
+        async (tx) => {
+          const lockedRows = await tx.$queryRaw<Array<{ id: string; status: IssuanceStatus }>>(
+            Prisma.sql`SELECT id, status FROM "Issuance" WHERE id = ${issuanceId} FOR UPDATE`,
+          );
+          const locked = lockedRows[0];
+          if (!locked) throw issuanceNotFound();
+          if (locked.status === IssuanceStatus.RECEIVED_BY_DESTINATION) {
+            return { idempotent: true, unitIds: [] as string[], requestId: existing.requestId };
+          }
+          if (!canReceiveIssuance(locked.status)) {
+            throw conflict(
+              'ISSUANCE_NOT_RECEIVABLE',
+              `Issuance status ${locked.status} cannot be received.`,
+              { status: locked.status },
+            );
+          }
+
+          const issuanceRow = await tx.issuance.findUniqueOrThrow({
+            where: { id: issuanceId },
+            select: {
+              id: true,
+              requestId: true,
+              facilityId: true,
+              destinationFacilityId: true,
+              destinationReference: true,
+            },
+          });
+          if (!issuanceRow.destinationFacilityId) {
+            throw unprocessable(
+              'ISSUANCE_DESTINATION_REQUIRED',
+              'An internal destination facility is required to receive an issuance.',
+            );
+          }
+          const destinationFacilityId = issuanceRow.destinationFacilityId;
+          // Re-check authority against the destination read under the row lock,
+          // not only the pre-transaction snapshot.
+          this.assertCanReceive(actor, destinationFacilityId);
+
+          const items = await tx.issuanceItem.findMany({
+            where: { issuanceId },
+            select: { id: true, unitId: true },
+            orderBy: { id: 'asc' },
+          });
+          if (!items.length) {
+            throw conflict('ISSUANCE_HAS_NO_ITEMS', 'Issuance has no items to receive.');
+          }
+          const unitIds = [...new Set(items.map((item) => item.unitId))].sort();
+          await this.lockUnits(tx, unitIds);
+          const units = await tx.bloodComponentUnit.findMany({
+            where: { id: { in: unitIds } },
+            select: { id: true, state: true, facilityId: true },
+            orderBy: { id: 'asc' },
+          });
+          if (units.length !== unitIds.length) {
+            throw conflict('ISSUANCE_UNIT_NOT_FOUND', 'An issuance unit no longer exists.');
+          }
+
+          const now = new Date();
+          const receipt = await tx.issuanceReceipt.create({
+            data: {
+              issuanceId,
+              facilityId: destinationFacilityId,
+              receivedByUserId: actor.userId,
+              destinationFacilityId,
+              receiptReference: input.receiptReference ?? null,
+              idempotencyKey: input.idempotencyKey ?? null,
+              metadata: {
+                sourceFacilityId: issuanceRow.facilityId,
+                requestId: issuanceRow.requestId,
+                destinationReference: issuanceRow.destinationReference,
+              } as Prisma.InputJsonValue,
+            },
+            select: { id: true },
+          });
+
+          for (const item of items) {
+            const unit = units.find((candidate) => candidate.id === item.unitId)!;
+            if (unit.state !== UnitState.ISSUED) {
+              throw conflict(
+                'ISSUANCE_UNIT_NOT_ISSUED',
+                'All issuance units must be in ISSUED state before receipt.',
+                { unitId: unit.id, state: unit.state },
+              );
+            }
+            if (unit.facilityId !== issuanceRow.facilityId) {
+              throw conflict(
+                'ISSUANCE_UNIT_FACILITY_MISMATCH',
+                'Issuance unit is no longer at the source facility.',
+                { unitId: unit.id, facilityId: unit.facilityId },
+              );
+            }
+
+            await this.movementService.recordMovement(
+              {
+                unitId: unit.id,
+                movementType: InventoryMovementType.ISSUANCE_RECEIVED,
+                toState: UnitState.RECEIVED_BY_DESTINATION,
+                actorUserId: actor.userId,
+                facilityId: destinationFacilityId,
+                fromFacilityId: issuanceRow.facilityId,
+                toFacilityId: destinationFacilityId,
+                issuanceId,
+                reason: 'Issuance received by authorized destination staff',
+                metadata: {
+                  receiptId: receipt.id,
+                  requestId: issuanceRow.requestId,
+                  destinationFacilityId,
+                } as Prisma.InputJsonValue,
+                unitUpdate: {
+                  receivedAt: now,
+                  facilityId: destinationFacilityId,
+                },
+              },
+              tx,
+            );
+
+            const updatedItem = await tx.issuanceItem.updateMany({
+              where: { id: item.id, receivedAt: null },
+              data: { receivedAt: now },
+            });
+            if (updatedItem.count !== 1) {
+              throw conflict(
+                'ISSUANCE_RECEIPT_CONFLICT',
+                'One or more issuance items were already received.',
+                { issuanceItemId: item.id },
+              );
+            }
+          }
+
+          await tx.issuance.update({
+            where: { id: issuanceId },
+            data: {
+              status: IssuanceStatus.RECEIVED_BY_DESTINATION,
+              receivedAt: now,
+              receivedByUserId: actor.userId,
+              receiptReference: input.receiptReference ?? null,
+            },
+          });
+
+          return { idempotent: false, unitIds, requestId: issuanceRow.requestId };
+        },
+        { isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted },
+      );
+    } catch (error) {
+      if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
+        const receipt = await this.prisma.issuanceReceipt.findUnique({
+          where: { issuanceId },
+          select: { issuanceId: true },
+        });
+        if (receipt?.issuanceId === issuanceId) {
+          const issuance = await this.prisma.issuance.findUnique({
+            where: { id: issuanceId },
+            include: ISSUANCE_INCLUDE,
+          });
+          return { issuance, idempotent: true };
+        }
+        throw conflict(
+          'IDEMPOTENCY_KEY_CONFLICT',
+          'The idempotency key was already used for a different issuance receipt.',
+        );
+      }
+      throw error;
+    }
+
+    const issuance = await this.prisma.issuance.findUnique({
+      where: { id: issuanceId },
+      include: ISSUANCE_INCLUDE,
+    });
+    if (!issuance) throw issuanceNotFound();
+
+    if (!result.idempotent) {
+      await this.audit.record({
+        actorUserId: actor.userId,
+        action: 'issuance.received',
+        targetType: 'Issuance',
+        targetId: issuanceId,
+        facilityId: issuance.destinationFacilityId ?? issuance.facilityId,
+        requestId: ctx.requestId,
+        ipAddress: ctx.ipAddress ?? null,
+        userAgent: ctx.userAgent ?? null,
+        metadata: {
+          domainRequestId: result.requestId,
+          unitIds: result.unitIds,
+          sourceFacilityId: issuance.facilityId,
+          destinationFacilityId: issuance.destinationFacilityId,
+          receiptReference: input.receiptReference,
+          ruleSetVersion: issuance.ruleSetVersion,
+        },
+      });
+
+      await this.notifications?.notifySafely({
+        actorUserId: actor.userId,
+        type: NotificationType.ISSUANCE_RECEIVED,
+        title: `Issuance ${issuance.publicCode} received`,
+        body: `${result.unitIds.length} unit(s) acknowledged at the destination facility.`,
+        facilityId: issuance.facilityId,
+        resourceType: 'Issuance',
+        resourceId: issuance.id,
+        dedupeKey: `issuance:${issuance.id}:received`,
+        metadata: {
+          domainRequestId: result.requestId,
+          unitCount: result.unitIds.length,
+          destinationFacilityId: issuance.destinationFacilityId,
+        },
+        facilityRecipients: [
+          { facilityId: issuance.facilityId, permissions: ['request.fulfill', 'request.read'] },
+        ],
+        explicitUserIds: issuance.request ? [issuance.request.requestedByUserId] : [],
+        excludeUserIds: [actor.userId],
+        auditContext: ctx,
+      });
     }
 
     return { issuance, idempotent: result.idempotent };
@@ -845,10 +1205,7 @@ export class IssuanceService {
     );
   }
 
-  private assertAllReservationItemsPresent(
-    expected: string[],
-    found: Array<{ id: string }>,
-  ): void {
+  private assertAllReservationItemsPresent(expected: string[], found: Array<{ id: string }>): void {
     if (found.length === expected.length) return;
     const foundIds = new Set(found.map((item) => item.id));
     const missing = expected.filter((id) => !foundIds.has(id));
@@ -913,7 +1270,10 @@ export class IssuanceService {
         { reservationItemId: item.id },
       );
     }
-    if (item.reservation.facilityId !== request.facilityId || item.unit.facilityId !== request.facilityId) {
+    if (
+      item.reservation.facilityId !== request.facilityId ||
+      item.unit.facilityId !== request.facilityId
+    ) {
       throw conflict(
         'FACILITY_SCOPE_VIOLATION',
         'Reservation item or unit is outside the request facility.',
@@ -933,11 +1293,9 @@ export class IssuanceService {
       );
     }
     if (item.requestLine.componentTypeId !== item.unit.componentTypeId) {
-      throw conflict(
-        'UNIT_LINE_MISMATCH',
-        'Unit component type does not match the request line.',
-        { reservationItemId: item.id },
-      );
+      throw conflict('UNIT_LINE_MISMATCH', 'Unit component type does not match the request line.', {
+        reservationItemId: item.id,
+      });
     }
     const effectiveState = this.expiryService.getEffectiveState({
       state: item.unit.state,

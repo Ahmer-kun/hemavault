@@ -49,13 +49,18 @@ POST   /api/v1/auth/register
 POST   /api/v1/auth/verify-email
 POST   /api/v1/auth/login
 POST   /api/v1/auth/logout
-POST   /api/v1/auth/logout-all
+DELETE /api/v1/auth/logout-all
 POST   /api/v1/auth/forgot-password
 POST   /api/v1/auth/reset-password
 GET    /api/v1/auth/me
 ```
 
-Browser session is transported using secure cookies.
+Browser session is transported using secure cookies. `POST /api/v1/auth/login` sets the HTTP-only
+`blood_ops_session` cookie and a non-HttpOnly `blood_ops_csrf` transport cookie. The CSRF cookie is
+`SameSite=Lax`, `Path=/`, `Secure` when `COOKIE_SECURE=true`, and expires with the session. It is
+not an authentication credential: every state-changing request must echo its value in the
+`X-CSRF-Token` header, which the server validates against the hash stored on the session record.
+Both cookies are cleared by logout and logout-all. See ADR-051.
 
 ## User/organization/facility endpoints
 
@@ -63,6 +68,8 @@ Browser session is transported using secure cookies.
 GET    /api/v1/users/me
 PATCH  /api/v1/users/me
 GET    /api/v1/users
+POST   /api/v1/users/:userId/roles
+DELETE /api/v1/users/:userId/roles/:roleCode
 GET    /api/v1/organizations
 POST   /api/v1/organizations
 GET    /api/v1/facilities
@@ -73,6 +80,10 @@ GET    /api/v1/facilities/:facilityId/members
 POST   /api/v1/facilities/:facilityId/members
 DELETE /api/v1/facilities/:facilityId/members/:memberId
 ```
+
+Global role assignment/removal requires `user.manage_roles` and authority over every permission
+granted by the target role; otherwise the API returns `403 ROLE_AUTHORITY_INSUFFICIENT`. Removing
+the last `PLATFORM_SUPER_ADMIN` is rejected with `409 LAST_SUPER_ADMIN`.
 
 ## Donor endpoints
 
@@ -96,9 +107,14 @@ PATCH  /api/v1/campaigns/:campaignId
 POST   /api/v1/campaigns/:campaignId/publish
 POST   /api/v1/campaigns/:campaignId/cancel
 POST   /api/v1/campaigns/:campaignId/registrations
+GET    /api/v1/campaigns/:campaignId/registrations/me
 DELETE /api/v1/campaigns/:campaignId/registrations/:registrationId
 POST   /api/v1/campaigns/:campaignId/check-ins
 ```
+
+`GET /campaigns/:campaignId/registrations/me` returns the signed-in caller's own registration, or
+`null` when none exists. It requires an authenticated session only and uses the same campaign
+visibility rules as the campaign detail endpoint; it never exposes the staff registration list.
 
 ## Donation endpoints
 
@@ -126,7 +142,16 @@ POST   /api/v1/inventory/units/:unitId/quarantine
 POST   /api/v1/inventory/units/:unitId/discard
 POST   /api/v1/inventory/reconcile
 GET    /api/v1/inventory/units/:unitId/movements
+GET    /api/v1/inventory/component-types
 ```
+
+`GET /inventory/component-types` is read-only reference data for request composition. It is
+available with `inventory.read`, `request.self.create`, or `request.read` (global or facility-scoped)
+and returns only component-type metadata. It grants no access to units, stock counts, storage
+locations, facility data, movements, or donor/patient information.
+
+`GET /inventory/expiring` accepts an optional integer `days` query parameter (default `7`) and
+returns `AVAILABLE` units expiring from the current time through that forward offset.
 
 Reservation/issuance are separate domain commands, not arbitrary inventory updates.
 
@@ -230,18 +255,20 @@ POST   /api/v1/requests/:requestId/issuances
 GET    /api/v1/requests/:requestId/issuances
 GET    /api/v1/issuances/:issuanceId
 POST   /api/v1/issuances/:issuanceId/confirm
+POST   /api/v1/issuances/:issuanceId/receive
 POST   /api/v1/issuances/:issuanceId/cancel
 ```
 
-Issuance is a two-phase, authorized, auditable workflow:
+Issuance is a staged, transactional, destination-acknowledged workflow:
 
-1. `POST /requests/:requestId/issuances` creates a staged `CREATED` issuance for one or more active reservation items. Staging does **not** mutate unit state, request line counters, or the inventory ledger, so operators can review before committing. The body accepts `items[]` of `{ reservationItemId }` (bounded to 50, unique) and an optional facility-scoped `idempotencyKey`. Items must belong to the same reservation for the request.
-2. `POST /issuances/:issuanceId/confirm` performs the transactional conversion: revalidates state/facility/compatibility/expiry/quarantine/recall/discard eligibility under row locks, records `ISSUED` inventory movements, marks reservation items inactive, decrements reserved / increments issued counters, recomputes request fulfillment status (`RESERVED` → `PARTIALLY_FULFILLED` → `FULFILLED`), and audits the action. Confirmation is idempotent for an already `CONFIRMED` issuance.
-3. `POST /issuances/:issuanceId/cancel` cancels a `CREATED` issuance only. Confirmed issuances cannot be reversed because `ISSUED` units cannot return to `AVAILABLE` (ADR-041); operators must handle such cases through documented operational correction, not silent state rollback.
+1. `POST /requests/:requestId/issuances` creates a staged `CREATED` issuance for one or more active reservation items. Staging does **not** mutate unit state, request line counters, or the inventory ledger, so operators can review before committing. The body accepts `items[]` of `{ reservationItemId }` (bounded to 50, unique), an optional facility-scoped `idempotencyKey`, an optional internal `destinationFacilityId`, and an optional `destinationReference` for external pickup/carrier details (≤200 chars). Items must belong to the same reservation for the request. The destination facility must be active and in the source facility's organization. `destinationFacilityId` is required before confirmation.
+2. `POST /issuances/:issuanceId/confirm` performs the transactional conversion: revalidates state/facility/compatibility/expiry/quarantine/recall/discard eligibility under row locks, records `ISSUED` inventory movements, marks reservation items inactive, decrements reserved / increments issued counters, recomputes request fulfillment status (`RESERVED` → `PARTIALLY_FULFILLED` → `FULFILLED`), records `handoffAt`/`handoffByUserId`, and audits the action. Confirmation is idempotent for an already `CONFIRMED` issuance.
+3. `POST /issuances/:issuanceId/receive` is the authorized destination acknowledgement. It accepts an optional `receiptReference` (≤200 chars) and an optional destination-facility-scoped `idempotencyKey` (≤200 chars). In one transaction it locks the issuance and every issued unit, verifies every unit is `ISSUED` at the source facility, creates one immutable `IssuanceReceipt`, records an `ISSUANCE_RECEIVED` movement per unit (`ISSUED` → `RECEIVED_BY_DESTINATION`, source facility → destination facility), sets `receivedAt` on each issuance item, and moves the issuance to `RECEIVED_BY_DESTINATION`. Retrying with the same idempotency key returns the original receipt result; reusing that key for a different issuance returns `IDEMPOTENCY_KEY_CONFLICT`. A second acknowledgement without a key is idempotent because the issuance is already received. The action is audited as `issuance.received` and notifies the source fulfilment staff and requester. It is separate from `POST /transfers/:transferId/receive`; the two state machines are not bridged and issued units never return to `AVAILABLE`.
+4. `POST /issuances/:issuanceId/cancel` cancels a `CREATED` issuance only. Confirmed issuances cannot be reversed because `ISSUED` units cannot return to `AVAILABLE` (ADR-041); operators must handle such cases through documented operational correction, not silent state rollback.
 
-Both commands require `inventory.issue` or `request.fulfill` (global or facility-scoped) and CSRF. Malformed path identifiers return `400 BAD_REQUEST`; missing or out-of-scope resources return masked `404` errors.
+Staging/confirmation/cancellation require `inventory.issue` or `request.fulfill` (global or facility-scoped); receipt requires `issuance.receive` at the destination facility (or globally). All commands require CSRF. Malformed path identifiers return `400 BAD_REQUEST`; missing or out-of-scope resources return masked `404` errors. Receipt of a non-`CONFIRMED` issuance returns `409 ISSUANCE_NOT_RECEIVABLE`; an issuance without an internal destination returns `422 ISSUANCE_DESTINATION_REQUIRED`.
 
-**Issuance errors (explicit):** `REQUEST_NOT_ISSUABLE`, `RESERVATION_NOT_ISSUABLE`, `RESERVATION_ITEM_NOT_FOUND`, `RESERVATION_ITEM_NOT_ACTIVE`, `FACILITY_SCOPE_VIOLATION`, `UNIT_NOT_ALLOCATABLE`, `UNIT_LINE_MISMATCH`, `LINE_BELONGS_TO_DIFFERENT_REQUEST`, `EXCEEDS_REMAINING`, `DOUBLE_ISSUANCE`, `IDEMPOTENCY_KEY_CONFLICT`, `ITEMS_SPAN_MULTIPLE_RESERVATIONS`, `FULFILLMENT_COUNTER_CONFLICT`, `ISSUANCE_NOT_CONFIRMABLE`, `ISSUANCE_NOT_CANCELLABLE`, `ISSUANCE_HAS_NO_ITEMS`, `ISSUANCE_NOT_LINKED`.
+**Issuance errors (explicit):** `REQUEST_NOT_ISSUABLE`, `RESERVATION_NOT_ISSUABLE`, `RESERVATION_ITEM_NOT_FOUND`, `RESERVATION_ITEM_NOT_ACTIVE`, `FACILITY_SCOPE_VIOLATION`, `UNIT_NOT_ALLOCATABLE`, `UNIT_LINE_MISMATCH`, `LINE_BELONGS_TO_DIFFERENT_REQUEST`, `EXCEEDS_REMAINING`, `DOUBLE_ISSUANCE`, `IDEMPOTENCY_KEY_CONFLICT`, `ITEMS_SPAN_MULTIPLE_RESERVATIONS`, `FULFILLMENT_COUNTER_CONFLICT`, `ISSUANCE_NOT_CONFIRMABLE`, `ISSUANCE_NOT_CANCELLABLE`, `ISSUANCE_HAS_NO_ITEMS`, `ISSUANCE_NOT_LINKED`, `ISSUANCE_DESTINATION_FACILITY_NOT_FOUND`, `ISSUANCE_DESTINATION_ORGANIZATION_MISMATCH`, `ISSUANCE_DESTINATION_REQUIRED`, `ISSUANCE_NOT_RECEIVABLE`, `ISSUANCE_UNIT_NOT_FOUND`, `ISSUANCE_UNIT_NOT_ISSUED`, `ISSUANCE_UNIT_FACILITY_MISMATCH`, `ISSUANCE_RECEIPT_CONFLICT`.
 
 ## Transfer endpoints
 
@@ -283,7 +310,9 @@ effectively expired, and has no active reservation or transfer claim. Recalled, 
 quarantined, issued, reserved, transfer-pending, in-transit, and received units are rejected. Dispatch
 re-checks expiry so a unit that expires while held is never dispatched. Cancellation/rejection returns units to
 `AVAILABLE`; receipt reassigns units to the destination facility and marks them `RECEIVED`. Every transition
-writes an immutable inventory movement and an audit event (`transfer.*`).
+writes an immutable inventory movement and an audit event (`transfer.*`). Issuance receipt is a separate
+command with different states and movement types (`ISSUED` → `RECEIVED_BY_DESTINATION`,
+`ISSUANCE_RECEIVED`); transfers never consume issued units and issuance receipts never advance a transfer.
 
 **Transfer errors (explicit):** `TRANSFER_NOT_FOUND`, `TRANSFER_FACILITY_NOT_FOUND`, `TRANSFER_SAME_FACILITY`,
 `TRANSFER_ORGANIZATION_MISMATCH`, `TRANSFER_ITEMS_REQUIRED`, `TRANSFER_TOO_MANY_ITEMS`,

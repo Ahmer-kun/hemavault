@@ -113,6 +113,9 @@ model User {
   reservationsCreated     Reservation[]          @relation("ReservationCreatedBy")
   bloodRequestsCreated    BloodRequest[]         @relation("BloodRequestCreatedBy")
   issuancesCreated        Issuance[]             @relation("IssuanceCreatedBy")
+  issuancesHandedOff      Issuance[]             @relation("IssuanceHandoffBy")
+  issuancesReceived       Issuance[]             @relation("IssuanceReceivedBy")
+  issuanceReceiptsReceived IssuanceReceipt[]     @relation("IssuanceReceiptReceivedBy")
 
   transfersRequested      Transfer[]               @relation("TransferRequestedBy")
   transfersApproved       Transfer[]               @relation("TransferApprovedBy")
@@ -294,6 +297,9 @@ model Facility {
   inventoryMovements InventoryMovement[]
   bloodRequests      BloodRequest[]
   issuances          Issuance[]
+  issuanceDestinations Issuance[]         @relation("IssuanceDestinationFacility")
+  issuanceReceipts   IssuanceReceipt[]    @relation("IssuanceReceiptFacility")
+  issuanceReceiptDestinations IssuanceReceipt[] @relation("IssuanceReceiptDestinationFacility")
   transfersFrom      Transfer[]           @relation("TransferSourceFacility")
   transfersTo        Transfer[]           @relation("TransferDestinationFacility")
   notifications      Notification[]
@@ -653,6 +659,7 @@ enum InventoryMovementType {
   RESERVED
   RESERVATION_RELEASED
   ISSUED
+  ISSUANCE_RECEIVED
   DISPATCHED
   RECEIVED
   EXPIRED
@@ -694,6 +701,7 @@ enum BloodRequestStatus {
 enum IssuanceStatus {
   CREATED
   CONFIRMED
+  RECEIVED_BY_DESTINATION
   CANCELLED
 }
 
@@ -772,7 +780,13 @@ model Issuance {
   issuedAt             DateTime?
   confirmedAt          DateTime?
   cancelledAt          DateTime?
+  destinationFacilityId String?
   destinationReference String?
+  handoffAt            DateTime?
+  handoffByUserId      String?
+  receivedAt           DateTime?
+  receivedByUserId     String?
+  receiptReference     String?
   notes                String?
   ruleSetVersion       String?
   idempotencyKey       String?
@@ -784,13 +798,18 @@ model Issuance {
   reservation Reservation?   @relation(fields: [reservationId], references: [id], onDelete: Restrict)
   facility    Facility       @relation(fields: [facilityId], references: [id], onDelete: Restrict)
   issuedBy    User?          @relation("IssuanceCreatedBy", fields: [issuedByUserId], references: [id], onDelete: SetNull)
+  destinationFacility Facility? @relation("IssuanceDestinationFacility", fields: [destinationFacilityId], references: [id], onDelete: SetNull)
+  handoffBy   User?          @relation("IssuanceHandoffBy", fields: [handoffByUserId], references: [id], onDelete: SetNull)
+  receivedBy  User?          @relation("IssuanceReceivedBy", fields: [receivedByUserId], references: [id], onDelete: SetNull)
   items       IssuanceItem[]
+  receipts    IssuanceReceipt[]
 
   @@unique([facilityId, idempotencyKey])
   @@index([requestId])
   @@index([reservationId])
   @@index([facilityId])
   @@index([issuedByUserId])
+  @@index([destinationFacilityId])
   @@index([status])
   @@index([createdAt])
 }
@@ -801,6 +820,7 @@ model IssuanceItem {
   unitId            String
   reservationItemId String?
   issuedAt          DateTime?
+  receivedAt        DateTime?
   createdAt         DateTime  @default(now())
 
   issuance        Issuance           @relation(fields: [issuanceId], references: [id], onDelete: Cascade)
@@ -810,6 +830,30 @@ model IssuanceItem {
   @@index([issuanceId])
   @@index([unitId])
   @@index([reservationItemId])
+}
+
+/// Append-only acknowledgement of an issuance handoff. Exactly one receipt is
+/// permitted per issuance; the immutable per-unit ledger remains
+/// InventoryMovement with movementType ISSUANCE_RECEIVED.
+model IssuanceReceipt {
+  id                    String    @id @default(uuid())
+  issuanceId            String    @unique
+  facilityId            String
+  receivedByUserId      String?
+  destinationFacilityId String?
+  receiptReference      String?
+  idempotencyKey        String?
+  metadata              Json?
+  receivedAt            DateTime  @default(now())
+  createdAt             DateTime  @default(now())
+
+  issuance            Issuance  @relation(fields: [issuanceId], references: [id], onDelete: Restrict)
+  facility            Facility  @relation("IssuanceReceiptFacility", fields: [facilityId], references: [id], onDelete: Restrict)
+  destinationFacility Facility? @relation("IssuanceReceiptDestinationFacility", fields: [destinationFacilityId], references: [id], onDelete: SetNull)
+  receivedBy          User?     @relation("IssuanceReceiptReceivedBy", fields: [receivedByUserId], references: [id], onDelete: SetNull)
+
+  @@unique([facilityId, idempotencyKey])
+  @@index([receivedAt])
 }
 
 /// Versioned compatibility reference container. ruleSet payload/rows MUST be reviewed and approved by qualified humans (ADR-018). Do not seed or treat schema defaults as clinical truth.
@@ -943,6 +987,7 @@ enum NotificationType {
   REQUEST_FULFILLED
   ISSUANCE_CREATED
   ISSUANCE_CONFIRMED
+  ISSUANCE_RECEIVED
   TRANSFER_REQUESTED
   TRANSFER_APPROVED
   TRANSFER_DISPATCHED

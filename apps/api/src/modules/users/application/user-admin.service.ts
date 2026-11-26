@@ -1,13 +1,11 @@
 import { Injectable } from '@nestjs/common';
 import { AuditService } from '../../../common/audit/audit.service';
 import { ActorContext } from '../../rbac/domain/policy';
-import { globalRoles } from '../../rbac/domain/permission-catalogue';
-import {
-  RbacRepository,
-  FacilityScopeLoad,
-} from '../../rbac/infrastructure/rbac.repository';
+import { canManageGlobalRole, globalRoles } from '../../rbac/domain/permission-catalogue';
+import { RbacRepository, FacilityScopeLoad } from '../../rbac/infrastructure/rbac.repository';
 import { USER_ACTIONS } from '../domain/user-admin.constants';
 import {
+  insufficientRoleAuthorityError,
   invalidRoleScopeError,
   lastSuperAdminError,
   roleAlreadyAssignedError,
@@ -148,6 +146,11 @@ export class UserAdminService {
     if (!candidateScopes.includes(roleCode as (typeof candidateScopes)[number])) {
       throw invalidRoleScopeError();
     }
+    if (
+      !canManageGlobalRole(actor.globalPermissions, roleCode as (typeof candidateScopes)[number])
+    ) {
+      throw insufficientRoleAuthorityError();
+    }
     const role = await this.repository.findRoleByCode(roleCode);
     if (!role) {
       throw roleNotFoundError();
@@ -187,6 +190,11 @@ export class UserAdminService {
     const candidateScopes = globalRoles();
     if (!candidateScopes.includes(roleCode as (typeof candidateScopes)[number])) {
       throw invalidRoleScopeError();
+    }
+    if (
+      !canManageGlobalRole(actor.globalPermissions, roleCode as (typeof candidateScopes)[number])
+    ) {
+      throw insufficientRoleAuthorityError();
     }
     const role = await this.repository.findRoleByCode(roleCode);
     if (!role) {

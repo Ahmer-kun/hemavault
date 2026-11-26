@@ -66,10 +66,16 @@ export function matchRequestLine(
   rules: CompatibilityRuleInput[],
   expiryService: Pick<ExpiryService, 'getEffectiveState'>,
 ): LineMatchResult {
-  const quantityNeeded = Math.max(0, line.quantityRequested - line.quantityReserved - line.quantityIssued);
+  const quantityNeeded = Math.max(
+    0,
+    line.quantityRequested - line.quantityReserved - line.quantityIssued,
+  );
 
   const evaluated = candidates.map((unit) => {
-    const effectiveState = expiryService.getEffectiveState({ state: unit.state, expiresAt: unit.expiresAt });
+    const effectiveState = expiryService.getEffectiveState({
+      state: unit.state,
+      expiresAt: unit.expiresAt,
+    });
     const reasons = exclusionReasons(unit, effectiveState, rules, line);
     return {
       unitId: unit.id,
@@ -97,7 +103,18 @@ export function matchRequestLine(
   const ineligible = evaluated
     .filter((c) => !c.eligible)
     .sort((a, b) => a._expiresAtMs - b._expiresAtMs || a.publicCode.localeCompare(b.publicCode));
-  const ordered: EvaluatedCandidate[] = [...eligible, ...ineligible].map(({ _expiresAtMs, ...rest }) => rest);
+  const ordered: EvaluatedCandidate[] = [...eligible, ...ineligible].map((candidate) => ({
+    unitId: candidate.unitId,
+    publicCode: candidate.publicCode,
+    componentTypeId: candidate.componentTypeId,
+    bloodGroup: candidate.bloodGroup,
+    expiresAt: candidate.expiresAt,
+    state: candidate.state,
+    effectiveState: candidate.effectiveState,
+    eligible: candidate.eligible,
+    exclusionReasons: candidate.exclusionReasons,
+    fefoRank: candidate.fefoRank,
+  }));
 
   const quantityEligible = eligible.length;
   return {

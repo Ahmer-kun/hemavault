@@ -1,10 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import {
-  constantTimeEqual,
-  generateOpaqueToken,
-  hashAndCompare,
-  hashToken,
-} from './token.utils';
+import { constantTimeEqual, generateOpaqueToken, hashAndCompare, hashToken } from './token.utils';
 
 describe('token.utils', () => {
   it('generates unique, suitably long opaque tokens', () => {

@@ -133,30 +133,41 @@ export class AuthRepository {
     });
   }
 
-  async markPasswordResetUsed(id: string): Promise<void> {
-    await this.prisma.passwordResetToken.update({
-      where: { id },
-      data: { usedAt: new Date() },
-    });
-  }
+  /**
+   * Atomically consumes an unused, unexpired reset token and applies the new
+   * password/session revocation in one transaction. The conditional update
+   * returns false for a concurrent replay, so a token can be used only once.
+   */
+  async consumePasswordReset(input: {
+    tokenId: string;
+    userId: string;
+    passwordHash: string;
+  }): Promise<boolean> {
+    return this.prisma.$transaction(async (tx) => {
+      const now = new Date();
+      const consumed = await tx.passwordResetToken.updateMany({
+        where: {
+          id: input.tokenId,
+          usedAt: null,
+          expiresAt: { gt: now },
+        },
+        data: { usedAt: now },
+      });
+      if (consumed.count !== 1) return false;
 
-  async resetPasswordAndRevokeSessions(
-    userId: string,
-    passwordHash: string,
-  ): Promise<void> {
-    await this.prisma.$transaction(async (tx) => {
       await tx.user.update({
-        where: { id: userId },
+        where: { id: input.userId },
         data: {
-          passwordHash,
+          passwordHash: input.passwordHash,
           failedLoginCount: 0,
           lockedUntilAt: null,
         },
       });
       await tx.session.updateMany({
-        where: { userId },
-        data: { revokedAt: new Date() },
+        where: { userId: input.userId },
+        data: { revokedAt: now },
       });
+      return true;
     });
   }
 }

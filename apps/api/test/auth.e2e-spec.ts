@@ -8,7 +8,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { AppModule } from '../src/app.module';
 import { PrismaService } from '../src/common/database/prisma.service';
 import { EMAIL_PROVIDER, EmailProvider } from '../src/modules/auth/infrastructure/email-provider';
-import { SESSION_COOKIE_NAME } from '../src/modules/auth/domain/auth.constants';
+import { CSRF_COOKIE_NAME, SESSION_COOKIE_NAME } from '../src/modules/auth/domain/auth.constants';
 import { DevConsoleEmailProvider } from '../src/modules/auth/infrastructure/dev-email-provider';
 
 const PASSWORD = 'correct-horse-battery-staple';
@@ -22,6 +22,13 @@ function sessionCookie(res: request.Response): string {
   if (!pair) throw new Error('session cookie not set');
   const separator = pair.indexOf(';');
   return separator >= 0 ? pair.slice(0, separator) : pair;
+}
+
+function csrfCookie(res: request.Response): string {
+  const setCookie = res.headers['set-cookie'] as string[] | undefined;
+  const pair = setCookie?.find((c) => c.startsWith(`${CSRF_COOKIE_NAME}=`));
+  if (!pair) throw new Error('csrf cookie not set');
+  return pair;
 }
 
 function csrfOf(res: request.Response): string {
@@ -65,7 +72,10 @@ describe('Auth API (e2e)', () => {
 
   async function verifiedUser(email: string): Promise<void> {
     const { token } = await registerUser(email);
-    await request(app.getHttpServer()).post('/api/v1/auth/verify-email').send({ token }).expect(200);
+    await request(app.getHttpServer())
+      .post('/api/v1/auth/verify-email')
+      .send({ token })
+      .expect(200);
   }
 
   describe('registration + verification', () => {
@@ -113,6 +123,10 @@ describe('Auth API (e2e)', () => {
       );
       expect(pair).toContain('HttpOnly');
       expect(pair).toContain('SameSite=Lax');
+      const csrfPair = csrfCookie(res);
+      expect(csrfPair).toContain(`blood_ops_csrf=${res.body.data.csrfToken}`);
+      expect(csrfPair).toContain('SameSite=Lax');
+      expect(csrfPair).not.toContain('HttpOnly');
     }, 20000);
 
     it('rejects wrong and unknown credentials with the identical generic error', async () => {
@@ -187,12 +201,70 @@ describe('Auth API (e2e)', () => {
         .expect(200);
       const cookie = sessionCookie(login);
       const csrf = csrfOf(login);
-      await request(app.getHttpServer())
+      const logout = await request(app.getHttpServer())
         .post('/api/v1/auth/logout')
         .set('Cookie', cookie)
         .set('x-csrf-token', csrf)
         .expect(200);
+      const clearedCsrf = (logout.headers['set-cookie'] as unknown as string[]).find((c) =>
+        c.startsWith(`${CSRF_COOKIE_NAME}=`),
+      );
+      expect(clearedCsrf).toMatch(/blood_ops_csrf=;|blood_ops_csrf=.*Max-Age=0/);
       await request(app.getHttpServer()).get('/api/v1/auth/me').set('Cookie', cookie).expect(401);
+    });
+
+    it('revokes every session via DELETE /auth/logout-all with CSRF', async () => {
+      const email = makeEmail('logout-all');
+      await verifiedUser(email);
+      const first = await request(app.getHttpServer())
+        .post('/api/v1/auth/login')
+        .send({ email, password: PASSWORD })
+        .expect(200);
+      const second = await request(app.getHttpServer())
+        .post('/api/v1/auth/login')
+        .send({ email, password: PASSWORD })
+        .expect(200);
+      const firstCookie = sessionCookie(first);
+      const secondCookie = sessionCookie(second);
+      expect(firstCookie).not.toBe(secondCookie);
+      await request(app.getHttpServer())
+        .get('/api/v1/auth/me')
+        .set('Cookie', firstCookie)
+        .expect(200);
+      await request(app.getHttpServer())
+        .get('/api/v1/auth/me')
+        .set('Cookie', secondCookie)
+        .expect(200);
+
+      const withoutCsrf = await request(app.getHttpServer())
+        .delete('/api/v1/auth/logout-all')
+        .set('Cookie', firstCookie)
+        .expect(403);
+      expect(withoutCsrf.body.error.code).toBe('CSRF_VIOLATION');
+
+      const logoutAll = await request(app.getHttpServer())
+        .delete('/api/v1/auth/logout-all')
+        .set('Cookie', firstCookie)
+        .set('x-csrf-token', csrfOf(first))
+        .expect(200);
+      expect(logoutAll.body.data.message).toBeTruthy();
+      const clearedCsrf = (logoutAll.headers['set-cookie'] as unknown as string[]).find((c) =>
+        c.startsWith(`${CSRF_COOKIE_NAME}=`),
+      );
+      expect(clearedCsrf).toMatch(/blood_ops_csrf=;|blood_ops_csrf=.*Max-Age=0/);
+
+      await request(app.getHttpServer())
+        .get('/api/v1/auth/me')
+        .set('Cookie', firstCookie)
+        .expect(401);
+      await request(app.getHttpServer())
+        .get('/api/v1/auth/me')
+        .set('Cookie', secondCookie)
+        .expect(401);
+      const activeSessions = await prisma.session.count({
+        where: { user: { email }, revokedAt: null },
+      });
+      expect(activeSessions).toBe(0);
     });
   });
 

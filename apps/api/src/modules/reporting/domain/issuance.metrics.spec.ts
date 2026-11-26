@@ -27,7 +27,12 @@ describe('issuance metrics', () => {
     ]);
 
     expect(metrics.totalIssuances).toBe(4);
-    expect(metrics.byStatus).toEqual({ created: 1, confirmed: 2, cancelled: 1 });
+    expect(metrics.byStatus).toEqual({
+      created: 1,
+      confirmed: 2,
+      receivedByDestination: 0,
+      cancelled: 1,
+    });
     expect(metrics.confirmedUnits).toBe(3);
     expect(metrics.cancelledUnits).toBe(1);
     expect(metrics.duplicateUnitReferences).toBe(1);
@@ -47,12 +52,26 @@ describe('issuance metrics', () => {
     expect(computeIssuanceMetrics([]).byStatus).toEqual({
       created: 0,
       confirmed: 0,
+      receivedByDestination: 0,
       cancelled: 0,
     });
   });
 
+  it('keeps received issuances in confirmed unit totals', () => {
+    const metrics = computeIssuanceMetrics([
+      {
+        status: 'RECEIVED_BY_DESTINATION',
+        items: [{ unitId: 'u1' }, { unitId: 'u1' }],
+      },
+    ]);
+    expect(metrics.byStatus.receivedByDestination).toBe(1);
+    expect(metrics.confirmedUnits).toBe(1);
+    expect(metrics.confirmationRate).toBe(1);
+  });
+
   it('maps persisted statuses to reporting keys', () => {
     expect(toIssuanceStatusKey('CONFIRMED')).toBe('confirmed');
+    expect(toIssuanceStatusKey('RECEIVED_BY_DESTINATION')).toBe('receivedByDestination');
     expect(toIssuanceStatusKey('UNKNOWN')).toBeNull();
   });
 });

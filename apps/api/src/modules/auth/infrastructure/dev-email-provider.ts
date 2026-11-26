@@ -8,8 +8,10 @@ export class DevConsoleEmailProvider implements EmailProvider {
 
   private dispatch(outbound: OutboundEmail, kind: string): void {
     this.outbox.push(outbound);
+    // The in-memory outbox keeps tokenValue for test harnesses, but raw token
+    // material must never reach application logs.
     this.logger.log(
-      `[${kind}] to=${outbound.to} subject="${outbound.subject}" token=${outbound.tokenValue ?? '<none>'} expiresAt=${outbound.expiresAt.toISOString()}`,
+      `[${kind}] to=${outbound.to} subject="${outbound.subject}" token=${outbound.tokenValue ? '<redacted>' : '<none>'} expiresAt=${outbound.expiresAt.toISOString()}`,
     );
   }
 

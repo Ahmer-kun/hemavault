@@ -1,5 +1,11 @@
 ﻿import { describe, expect, it } from 'vitest';
-import { UnitState, assertValidTransition, canTransition, getAllowedTransitions, isTerminalState } from './unit-state-machine';
+import {
+  UnitState,
+  assertValidTransition,
+  canTransition,
+  getAllowedTransitions,
+  isTerminalState,
+} from './unit-state-machine';
 
 describe('inventory unit state machine', () => {
   it('allows COLLECTED -> QUARANTINED', () => {
@@ -40,9 +46,15 @@ describe('inventory unit state machine', () => {
     expect(canTransition(UnitState.IN_TRANSIT, UnitState.RECEIVED)).toBe(true);
   });
 
-  it('allows ISSUED -> USED or CLOSED', () => {
+  it('allows ISSUED -> RECEIVED_BY_DESTINATION, USED, or CLOSED', () => {
+    expect(canTransition(UnitState.ISSUED, UnitState.RECEIVED_BY_DESTINATION)).toBe(true);
     expect(canTransition(UnitState.ISSUED, UnitState.USED)).toBe(true);
     expect(canTransition(UnitState.ISSUED, UnitState.CLOSED)).toBe(true);
+  });
+
+  it('never returns issued or received units to available inventory', () => {
+    expect(canTransition(UnitState.ISSUED, UnitState.AVAILABLE)).toBe(false);
+    expect(canTransition(UnitState.RECEIVED_BY_DESTINATION, UnitState.AVAILABLE)).toBe(false);
   });
 
   it('allows RECEIVED -> RECEIVED_BY_DESTINATION -> CLOSED', () => {
@@ -52,7 +64,9 @@ describe('inventory unit state machine', () => {
 
   it('rejects same-state transitions', () => {
     expect(canTransition(UnitState.AVAILABLE, UnitState.AVAILABLE)).toBe(false);
-    expect(() => assertValidTransition(UnitState.AVAILABLE, UnitState.AVAILABLE)).toThrow('INVENTORY_UNIT_TRANSITION_SAME_STATE');
+    expect(() => assertValidTransition(UnitState.AVAILABLE, UnitState.AVAILABLE)).toThrow(
+      'INVENTORY_UNIT_TRANSITION_SAME_STATE',
+    );
   });
 
   it('rejects transitions from terminal states', () => {
@@ -64,7 +78,9 @@ describe('inventory unit state machine', () => {
     expect(canTransition(UnitState.RECALLED, UnitState.AVAILABLE)).toBe(false);
     expect(canTransition(UnitState.DISCARDED, UnitState.AVAILABLE)).toBe(false);
     expect(canTransition(UnitState.EXPIRED, UnitState.AVAILABLE)).toBe(false);
-    expect(() => assertValidTransition(UnitState.CLOSED, UnitState.AVAILABLE)).toThrow('INVENTORY_UNIT_TERMINAL_STATE');
+    expect(() => assertValidTransition(UnitState.CLOSED, UnitState.AVAILABLE)).toThrow(
+      'INVENTORY_UNIT_TERMINAL_STATE',
+    );
   });
 
   it('rejects invalid transitions', () => {
@@ -75,7 +91,9 @@ describe('inventory unit state machine', () => {
   });
 
   it('getAllowedTransitions returns expected lists', () => {
-    expect(getAllowedTransitions(UnitState.QUARANTINED).sort()).toEqual([UnitState.AVAILABLE, UnitState.DISCARDED, UnitState.RECALLED].sort());
+    expect(getAllowedTransitions(UnitState.QUARANTINED).sort()).toEqual(
+      [UnitState.AVAILABLE, UnitState.DISCARDED, UnitState.RECALLED].sort(),
+    );
     expect(getAllowedTransitions(UnitState.AVAILABLE)).toContain(UnitState.RECALLED);
     expect(getAllowedTransitions(UnitState.RESERVED)).toContain(UnitState.RECALLED);
     expect(getAllowedTransitions(UnitState.EXPIRED)).toEqual([]);

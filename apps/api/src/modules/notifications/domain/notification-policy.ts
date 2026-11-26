@@ -20,6 +20,7 @@ const TYPE_PRIORITY: Record<NotificationType, NotificationPriority> = {
   [NotificationType.REQUEST_FULFILLED]: NotificationPriority.HIGH,
   [NotificationType.ISSUANCE_CREATED]: NotificationPriority.NORMAL,
   [NotificationType.ISSUANCE_CONFIRMED]: NotificationPriority.HIGH,
+  [NotificationType.ISSUANCE_RECEIVED]: NotificationPriority.HIGH,
   [NotificationType.TRANSFER_REQUESTED]: NotificationPriority.HIGH,
   [NotificationType.TRANSFER_APPROVED]: NotificationPriority.NORMAL,
   [NotificationType.TRANSFER_DISPATCHED]: NotificationPriority.HIGH,

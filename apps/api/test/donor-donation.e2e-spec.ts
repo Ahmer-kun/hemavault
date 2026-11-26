@@ -56,12 +56,17 @@ describe('donors, campaigns, and donation operations (e2e)', () => {
   const donorB: { email: string; id: string } = { email: '', id: '' };
   const donorC: { email: string; id: string } = { email: '', id: '' };
   const plainUser: { email: string; id: string } = { email: '', id: '' };
+  const mixedAccessUser: { email: string; id: string } = { email: '', id: '' };
+  const requestCreateOnlyUser: { email: string; id: string } = { email: '', id: '' };
+  const requestReadOnlyUser: { email: string; id: string } = { email: '', id: '' };
+  const customRoleCodes: string[] = [];
 
   const campaignA: string[] = [];
   const campaignB: string[] = [];
   const campaignC: string[] = [];
   const campaignD: string[] = [];
   const campaignX: string[] = [];
+  const concurrencyCampaign: string[] = [];
   const registrationB: string[] = [];
   const donationA: string[] = [];
 
@@ -75,7 +80,9 @@ describe('donors, campaigns, and donation operations (e2e)', () => {
 
   afterAll(async () => {
     const orgWhere = orgCodes.length ? `"code" IN ('${orgCodes.join("','")}')` : 'FALSE';
-    const facilityWhere = facilityCodes.length ? `"code" IN ('${facilityCodes.join("','")}')` : 'FALSE';
+    const facilityWhere = facilityCodes.length
+      ? `"code" IN ('${facilityCodes.join("','")}')`
+      : 'FALSE';
     await prisma.$executeRawUnsafe(
       `DELETE FROM "AuditEvent" WHERE "actorUserId" IN (SELECT "id" FROM "User" WHERE "email" LIKE '%@${EMAIL_DOMAIN}');`,
     );
@@ -108,7 +115,9 @@ describe('donors, campaigns, and donation operations (e2e)', () => {
     await prisma.$executeRawUnsafe(
       `DELETE FROM "DonorProfile" WHERE "userId" IN (SELECT "id" FROM "User" WHERE "email" LIKE '%@${EMAIL_DOMAIN}');`,
     );
-    await prisma.$executeRawUnsafe(`DELETE FROM "BloodDrive" WHERE ${facilityWhere === 'FALSE' ? 'FALSE' : `"facilityId" IN (SELECT "id" FROM "Facility" WHERE ${facilityWhere})`};`);
+    await prisma.$executeRawUnsafe(
+      `DELETE FROM "BloodDrive" WHERE ${facilityWhere === 'FALSE' ? 'FALSE' : `"facilityId" IN (SELECT "id" FROM "Facility" WHERE ${facilityWhere})`};`,
+    );
     await prisma.$executeRawUnsafe(
       `DELETE FROM "FacilityMembership" WHERE "userId" IN (SELECT "id" FROM "User" WHERE "email" LIKE '%@${EMAIL_DOMAIN}') OR "facilityId" IN (SELECT "id" FROM "Facility" WHERE ${facilityWhere});`,
     );
@@ -118,6 +127,9 @@ describe('donors, campaigns, and donation operations (e2e)', () => {
     await prisma.$executeRawUnsafe(`DELETE FROM "Facility" WHERE ${facilityWhere};`);
     await prisma.$executeRawUnsafe(`DELETE FROM "Organization" WHERE ${orgWhere};`);
     await prisma.user.deleteMany({ where: { email: { endsWith: `@${EMAIL_DOMAIN}` } } });
+    if (customRoleCodes.length > 0) {
+      await prisma.role.deleteMany({ where: { code: { in: customRoleCodes } } });
+    }
     await app.close();
   });
 
@@ -180,6 +192,38 @@ describe('donors, campaigns, and donation operations (e2e)', () => {
       .expect(201);
   }
 
+  async function createSinglePermissionMember(
+    email: string,
+    permissionCode: string,
+  ): Promise<{ email: string; id: string }> {
+    const id = await verifiedUser(email);
+    const permission = await prisma.permission.findUnique({ where: { code: permissionCode } });
+    if (!permission) throw new Error(`permission ${permissionCode} not seeded`);
+    const roleCode = `E2E_SINGLE_${permissionCode.replace('.', '_')}_${stamp}`;
+    const role = await prisma.role.create({
+      data: {
+        code: roleCode,
+        name: `E2E ${permissionCode}`,
+        description: 'Single-permission fixture for component-type authorization tests.',
+        scope: 'FACILITY',
+        isSystem: false,
+      },
+    });
+    customRoleCodes.push(roleCode);
+    await prisma.rolePermission.create({
+      data: { roleId: role.id, permissionId: permission.id },
+    });
+    await prisma.facilityMembership.create({
+      data: {
+        userId: id,
+        facilityId: facilityBId[0]!,
+        roleId: role.id,
+        assignedById: superAdmin.id,
+      },
+    });
+    return { email, id };
+  }
+
   async function createFacility(orgId: string, code: string, name: string): Promise<string> {
     const res = await request(app.getHttpServer())
       .post('/api/v1/facilities')
@@ -223,7 +267,9 @@ describe('donors, campaigns, and donation operations (e2e)', () => {
       orgAId.push(orgA.body.data.id as string);
       const facilityACode = `E2EP3FA${stamp.toUpperCase()}`;
       facilityCodes.push(facilityACode);
-      facilityAId.push(await createFacility(orgAId[0]!, facilityACode, 'Meridian Central Blood Bank'));
+      facilityAId.push(
+        await createFacility(orgAId[0]!, facilityACode, 'Meridian Central Blood Bank'),
+      );
 
       const orgCodeB = `E2EP3OB${stamp.toUpperCase()}`;
       orgCodes.push(orgCodeB);
@@ -247,6 +293,28 @@ describe('donors, campaigns, and donation operations (e2e)', () => {
 
       plainUser.email = makeEmail('plain');
       plainUser.id = await verifiedUser(plainUser.email);
+
+      // Inventory permission at A plus non-inventory membership at B reproduces
+      // the membership-only authorization bypass regression.
+      mixedAccessUser.email = makeEmail('mixedAccess');
+      mixedAccessUser.id = await verifiedUser(mixedAccessUser.email);
+      await addMember(facilityAId[0]!, mixedAccessUser.id, 'FACILITY_MANAGER');
+      await addMember(facilityBId[0]!, mixedAccessUser.id, 'HOSPITAL_STAFF');
+
+      // Single-permission fixtures prove that component-type reference data is
+      // available to request creators/readers without granting inventory.read.
+      const createOnly = await createSinglePermissionMember(
+        makeEmail('requestCreateOnly'),
+        'request.self.create',
+      );
+      requestCreateOnlyUser.email = createOnly.email;
+      requestCreateOnlyUser.id = createOnly.id;
+      const readOnly = await createSinglePermissionMember(
+        makeEmail('requestReadOnly'),
+        'request.read',
+      );
+      requestReadOnlyUser.email = readOnly.email;
+      requestReadOnlyUser.id = readOnly.id;
     });
   });
 
@@ -283,14 +351,20 @@ describe('donors, campaigns, and donation operations (e2e)', () => {
         .set('Cookie', auth.cookie)
         .expect(200);
       const id = profile.body.data.id as string;
-      await request(app.getHttpServer()).get(`/api/v1/donors/${id}`).set('Cookie', auth.cookie).expect(403);
+      await request(app.getHttpServer())
+        .get(`/api/v1/donors/${id}`)
+        .set('Cookie', auth.cookie)
+        .expect(403);
       await request(app.getHttpServer())
         .post('/api/v1/donations')
         .set('Cookie', auth.cookie)
         .set('x-csrf-token', auth.csrf)
         .send({ facilityId: facilityAId[0], donorProfileId: id })
         .expect(403);
-      await request(app.getHttpServer()).get('/api/v1/donations').set('Cookie', auth.cookie).expect(403);
+      await request(app.getHttpServer())
+        .get('/api/v1/donations')
+        .set('Cookie', auth.cookie)
+        .expect(403);
     });
   });
 
@@ -405,6 +479,51 @@ describe('donors, campaigns, and donation operations (e2e)', () => {
       expect(booking.body.data.donor.publicCode).toMatch(/^D-/);
     });
 
+    it("returns the signed-in donor's own registration after a page reload", async () => {
+      const mine = await request(app.getHttpServer())
+        .get(`/api/v1/campaigns/${campaignA[0]}/registrations/me`)
+        .set('Cookie', donorAuth.cookie)
+        .expect(200);
+      expect(mine.body.data).toMatchObject({
+        campaignId: campaignA[0],
+        status: 'CONFIRMED',
+        donor: { publicCode: expect.stringMatching(/^D-/) },
+      });
+    });
+
+    it('returns null to a signed-in user with no donor registration', async () => {
+      const mine = await request(app.getHttpServer())
+        .get(`/api/v1/campaigns/${campaignA[0]}/registrations/me`)
+        .set('Cookie', managerAuth.cookie)
+        .expect(200);
+      expect(mine.body.data).toBeNull();
+    });
+
+    it('requires authentication to read a own registration', async () => {
+      await request(app.getHttpServer())
+        .get(`/api/v1/campaigns/${campaignA[0]}/registrations/me`)
+        .expect(401);
+    });
+
+    it('does not reveal an invisible campaign through own-registration lookup', async () => {
+      const draft = await request(app.getHttpServer())
+        .post('/api/v1/campaigns')
+        .set('Cookie', managerAuth.cookie)
+        .set('x-csrf-token', managerAuth.csrf)
+        .send({
+          facilityId: facilityAId[0],
+          name: 'Private Draft Drive',
+          startsAt: future(1),
+          endsAt: future(24),
+        })
+        .expect(201);
+      const hidden = await request(app.getHttpServer())
+        .get(`/api/v1/campaigns/${draft.body.data.id}/registrations/me`)
+        .set('Cookie', donorAuth.cookie)
+        .expect(404);
+      expect(hidden.body.error.code).toBe('CAMPAIGN_NOT_FOUND');
+    });
+
     it('rejects duplicate registrations for the same campaign', async () => {
       const auth = await credentials(donorA.email);
       const dup = await request(app.getHttpServer())
@@ -469,6 +588,77 @@ describe('donors, campaigns, and donation operations (e2e)', () => {
         .expect(409);
       expect(full.body.error.code).toBe('CAMPAIGN_FULL');
     });
+
+    it('admits exactly one of two concurrent donors to the final place', async () => {
+      const manager = await credentials(managerA.email);
+      const created = await request(app.getHttpServer())
+        .post('/api/v1/campaigns')
+        .set('Cookie', manager.cookie)
+        .set('x-csrf-token', manager.csrf)
+        .send({
+          facilityId: facilityAId[0],
+          name: 'Concurrent Capacity Drive',
+          startsAt: future(-1),
+          endsAt: future(24),
+          capacity: 1,
+        })
+        .expect(201);
+      const campaignId = created.body.data.id as string;
+      concurrencyCampaign.push(campaignId);
+      await request(app.getHttpServer())
+        .post(`/api/v1/campaigns/${campaignId}/publish`)
+        .set('Cookie', manager.cookie)
+        .set('x-csrf-token', manager.csrf)
+        .expect(200);
+
+      const firstEmail = makeEmail('capacityRaceOne');
+      const secondEmail = makeEmail('capacityRaceTwo');
+      const firstDonor = { email: firstEmail, id: await verifiedUser(firstEmail) };
+      const secondDonor = { email: secondEmail, id: await verifiedUser(secondEmail) };
+      const firstAuth = await credentials(firstEmail);
+      const secondAuth = await credentials(secondEmail);
+
+      const [firstResult, secondResult] = await Promise.all([
+        request(app.getHttpServer())
+          .post(`/api/v1/campaigns/${campaignId}/registrations`)
+          .set('Cookie', firstAuth.cookie)
+          .set('x-csrf-token', firstAuth.csrf),
+        request(app.getHttpServer())
+          .post(`/api/v1/campaigns/${campaignId}/registrations`)
+          .set('Cookie', secondAuth.cookie)
+          .set('x-csrf-token', secondAuth.csrf),
+      ]);
+
+      expect([firstResult.status, secondResult.status].sort()).toEqual([201, 409]);
+      const winner = firstResult.status === 201 ? firstDonor : secondDonor;
+      const denied = firstResult.status === 201 ? secondResult : firstResult;
+      expect(denied.body.error.code).toBe('CAMPAIGN_FULL');
+
+      const activeRegistrations = await prisma.campaignRegistration.count({
+        where: { campaignId, status: { not: 'CANCELLED' } },
+      });
+      expect(activeRegistrations).toBe(1);
+      const allRegistrations = await prisma.campaignRegistration.count({ where: { campaignId } });
+      expect(allRegistrations).toBe(1);
+
+      const events = await prisma.auditEvent.findMany({
+        where: {
+          targetType: 'campaign',
+          targetId: campaignId,
+          action: 'campaign.registration_created',
+        },
+      });
+      expect(events).toHaveLength(1);
+      const event = events[0]!;
+      expect(event.actorUserId).toBe(winner.id);
+      expect(event.facilityId).toBe(facilityAId[0]);
+      expect(event.requestId).toBeTruthy();
+      const winnerProfile = await prisma.donorProfile.findUnique({ where: { userId: winner.id } });
+      expect(winnerProfile).not.toBeNull();
+      expect(JSON.parse(event.metadata as string)).toMatchObject({
+        donorProfileId: winnerProfile!.id,
+      });
+    }, 30000);
 
     it('rejects booking a published campaign outside its window', async () => {
       const expired = await request(app.getHttpServer())
@@ -941,21 +1131,273 @@ describe('donors, campaigns, and donation operations (e2e)', () => {
     });
   });
 
+  describe('inventory read scope (HTTP)', () => {
+    it('masks cross-facility inventory reads and limits unscoped lists to permitted facilities', async () => {
+      const profile = await prisma.donorProfile.findFirst({ where: { userId: donorA.id } });
+      const componentType = await prisma.componentType.findFirst({ where: { isActive: true } });
+      expect(profile).not.toBeNull();
+      expect(componentType).not.toBeNull();
+      const donation = await prisma.donation.create({
+        data: {
+          publicCode: `DON-SCOPE-${stamp}`,
+          donorProfileId: profile!.id,
+          facilityId: facilityAId[0]!,
+          state: 'RELEASED' as never,
+          scheduledFor: new Date(),
+          collectedAt: new Date(),
+          bloodGroup: 'O_POS' as never,
+        },
+      });
+      const unit = await prisma.bloodComponentUnit.create({
+        data: {
+          publicCode: `UNIT-SCOPE-${stamp}`,
+          donationId: donation.id,
+          componentTypeId: componentType!.id,
+          facilityId: facilityAId[0]!,
+          bloodGroup: 'O_POS' as never,
+          state: 'AVAILABLE' as never,
+          collectionAt: new Date(),
+          expiresAt: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000),
+        },
+      });
+
+      const managerBAuth = await credentials(managerB.email);
+      const managerAAuth = await credentials(managerA.email);
+
+      const denied = await request(app.getHttpServer())
+        .get(`/api/v1/inventory/units?facilityId=${facilityAId[0]}`)
+        .set('Cookie', managerBAuth.cookie)
+        .expect(404);
+      expect(denied.body.error.code).toBe('INVENTORY_UNIT_NOT_FOUND');
+
+      const deniedDetail = await request(app.getHttpServer())
+        .get(`/api/v1/inventory/units/${unit.id}`)
+        .set('Cookie', managerBAuth.cookie)
+        .expect(404);
+      expect(deniedDetail.body.error.code).toBe('INVENTORY_UNIT_NOT_FOUND');
+
+      const scoped = await request(app.getHttpServer())
+        .get('/api/v1/inventory/units')
+        .set('Cookie', managerBAuth.cookie)
+        .expect(200);
+      expect((scoped.body.data as Array<{ id: string }>).map((row) => row.id)).not.toContain(
+        unit.id,
+      );
+
+      const allowed = await request(app.getHttpServer())
+        .get(`/api/v1/inventory/units?facilityId=${facilityAId[0]}`)
+        .set('Cookie', managerAAuth.cookie)
+        .expect(200);
+      expect((allowed.body.data as Array<{ id: string }>).map((row) => row.id)).toContain(unit.id);
+    });
+
+    it('requires the target-facility permission, not only membership, for unit reads and mutations', async () => {
+      const profile = await prisma.donorProfile.findFirst({ where: { userId: donorA.id } });
+      const componentType = await prisma.componentType.findFirst({ where: { isActive: true } });
+      expect(profile).not.toBeNull();
+      expect(componentType).not.toBeNull();
+      // Mixed scope: inventory permissions at A, non-inventory membership at B.
+      const mixedAuth = await credentials(mixedAccessUser.email);
+      const availableCount = (rows: Array<{ state: string; _count: { state: number } }>): number =>
+        rows.find((row) => row.state === 'AVAILABLE')?._count.state ?? 0;
+      const beforeSummary = await request(app.getHttpServer())
+        .get('/api/v1/inventory/summary')
+        .set('Cookie', mixedAuth.cookie)
+        .expect(200);
+      const beforeAvailable = availableCount(beforeSummary.body.data);
+      const donation = await prisma.donation.create({
+        data: {
+          publicCode: `DON-SCOPE-B-${stamp}`,
+          donorProfileId: profile!.id,
+          facilityId: facilityBId[0]!,
+          state: 'RELEASED' as never,
+          scheduledFor: new Date(),
+          collectedAt: new Date(),
+          bloodGroup: 'O_POS' as never,
+        },
+      });
+      const outOfScopeUnit = await prisma.bloodComponentUnit.create({
+        data: {
+          publicCode: `UNIT-SCOPE-B-${stamp}`,
+          donationId: donation.id,
+          componentTypeId: componentType!.id,
+          facilityId: facilityBId[0]!,
+          bloodGroup: 'O_POS' as never,
+          state: 'AVAILABLE' as never,
+          collectionAt: new Date(),
+          expiresAt: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000),
+        },
+      });
+      const permittedDonation = await prisma.donation.create({
+        data: {
+          publicCode: `DON-SCOPE-A-${stamp}`,
+          donorProfileId: profile!.id,
+          facilityId: facilityAId[0]!,
+          state: 'RELEASED' as never,
+          scheduledFor: new Date(),
+          collectedAt: new Date(),
+          bloodGroup: 'O_POS' as never,
+        },
+      });
+      const permittedUnit = await prisma.bloodComponentUnit.create({
+        data: {
+          publicCode: `UNIT-SCOPE-A-${stamp}`,
+          donationId: permittedDonation.id,
+          componentTypeId: componentType!.id,
+          facilityId: facilityAId[0]!,
+          bloodGroup: 'O_POS' as never,
+          state: 'AVAILABLE' as never,
+          collectionAt: new Date(),
+          expiresAt: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000),
+        },
+      });
+
+      const deniedDetail = await request(app.getHttpServer())
+        .get(`/api/v1/inventory/units/${outOfScopeUnit.id}`)
+        .set('Cookie', mixedAuth.cookie)
+        .expect(404);
+      expect(deniedDetail.body.error.code).toBe('INVENTORY_UNIT_NOT_FOUND');
+
+      await request(app.getHttpServer())
+        .get(`/api/v1/inventory/units/${outOfScopeUnit.id}/movements`)
+        .set('Cookie', mixedAuth.cookie)
+        .expect(404);
+
+      await request(app.getHttpServer())
+        .get(`/api/v1/inventory/storage-locations?facilityId=${facilityBId[0]}`)
+        .set('Cookie', mixedAuth.cookie)
+        .expect(404);
+
+      await request(app.getHttpServer())
+        .post(`/api/v1/inventory/units/${outOfScopeUnit.id}/move`)
+        .set('Cookie', mixedAuth.cookie)
+        .set('x-csrf-token', mixedAuth.csrf)
+        .send({ toState: 'QUARANTINED', movementType: 'STATE_CHANGE' })
+        .expect(404);
+
+      await request(app.getHttpServer())
+        .post(`/api/v1/inventory/units/${outOfScopeUnit.id}/quarantine`)
+        .set('Cookie', mixedAuth.cookie)
+        .set('x-csrf-token', mixedAuth.csrf)
+        .expect(404);
+
+      await request(app.getHttpServer())
+        .post(`/api/v1/inventory/units/${outOfScopeUnit.id}/discard`)
+        .set('Cookie', mixedAuth.cookie)
+        .set('x-csrf-token', mixedAuth.csrf)
+        .send({ reason: 'scope regression' })
+        .expect(404);
+
+      await request(app.getHttpServer())
+        .post('/api/v1/inventory/reconcile')
+        .set('Cookie', mixedAuth.cookie)
+        .set('x-csrf-token', mixedAuth.csrf)
+        .send({ unitId: outOfScopeUnit.id, toState: 'QUARANTINED', reason: 'scope regression' })
+        .expect(404);
+
+      const afterSummary = await request(app.getHttpServer())
+        .get('/api/v1/inventory/summary')
+        .set('Cookie', mixedAuth.cookie)
+        .expect(200);
+      // Only the permitted facility's new AVAILABLE unit may affect the aggregate.
+      expect(availableCount(afterSummary.body.data) - beforeAvailable).toBe(1);
+
+      const expiring = await request(app.getHttpServer())
+        .get('/api/v1/inventory/expiring?days=45')
+        .set('Cookie', mixedAuth.cookie)
+        .expect(200);
+      const expiringRows = expiring.body.data as Array<{ id: string; facilityId: string }>;
+      const expiringIds = expiringRows.map((row) => row.id);
+      expect(expiringIds).toContain(permittedUnit.id);
+      expect(expiringIds).not.toContain(outOfScopeUnit.id);
+      expect(expiringRows.every((row) => row.facilityId === facilityAId[0])).toBe(true);
+
+      const unchanged = await prisma.bloodComponentUnit.findUnique({
+        where: { id: outOfScopeUnit.id },
+      });
+      expect(unchanged?.state).toBe('AVAILABLE');
+    });
+  });
+
+  describe('component-type reference metadata', () => {
+    it('requires authentication and request-facing permissions without exposing inventory data', async () => {
+      await request(app.getHttpServer()).get('/api/v1/inventory/component-types').expect(401);
+
+      const createOnlyAuth = await credentials(requestCreateOnlyUser.email);
+      const readOnlyAuth = await credentials(requestReadOnlyUser.email);
+      const plainAuth = await credentials(plainUser.email);
+
+      const createOnly = await request(app.getHttpServer())
+        .get('/api/v1/inventory/component-types')
+        .set('Cookie', createOnlyAuth.cookie)
+        .expect(200);
+      const readOnly = await request(app.getHttpServer())
+        .get('/api/v1/inventory/component-types')
+        .set('Cookie', readOnlyAuth.cookie)
+        .expect(200);
+      const unrelated = await request(app.getHttpServer())
+        .get('/api/v1/inventory/component-types')
+        .set('Cookie', plainAuth.cookie)
+        .expect(403);
+      expect(unrelated.body.error.code).toBe('FORBIDDEN');
+
+      const rows = createOnly.body.data as Array<Record<string, unknown>>;
+      expect(rows.length).toBeGreaterThan(0);
+      expect(readOnly.body.data).toEqual(createOnly.body.data);
+      const allowedKeys = new Set([
+        'id',
+        'code',
+        'name',
+        'category',
+        'description',
+        'shelfLifeDays',
+        'isActive',
+        'createdAt',
+        'updatedAt',
+      ]);
+      const forbiddenKeys = [
+        'units',
+        'unitCount',
+        'stock',
+        'quantity',
+        'facilityId',
+        'facility',
+        'storageLocationId',
+        'location',
+        'movementId',
+        'movements',
+        'donationId',
+        'donorId',
+      ];
+      for (const row of rows) {
+        expect(Object.keys(row).every((key) => allowedKeys.has(key))).toBe(true);
+        for (const key of forbiddenKeys) {
+          expect(row).not.toHaveProperty(key);
+        }
+      }
+    });
+  });
+
   describe('audit trail for donation and campaign events', () => {
     it('records the full lifecycle with facility context', async () => {
       const events = await prisma.auditEvent.findMany({
-        where: { facilityId: facilityAId[0], action: { in: [
-          'campaign.created',
-          'campaign.published',
-          'campaign.registration_created',
-          'campaign.registration_checked_in',
-          'donation.created',
-          'donation.collected',
-          'donation.screening_started',
-          'donation.quarantined',
-          'donation.released',
-          'donation.rejected',
-        ] } },
+        where: {
+          facilityId: facilityAId[0],
+          action: {
+            in: [
+              'campaign.created',
+              'campaign.published',
+              'campaign.registration_created',
+              'campaign.registration_checked_in',
+              'donation.created',
+              'donation.collected',
+              'donation.screening_started',
+              'donation.quarantined',
+              'donation.released',
+              'donation.rejected',
+            ],
+          },
+        },
       });
       const actions = new Set(events.map((e) => e.action));
       expect(actions).toContain('campaign.created');
@@ -972,7 +1414,10 @@ describe('donors, campaigns, and donation operations (e2e)', () => {
         expect(event.hash).toMatch(/^[0-9a-f]{64}$/);
       }
       const deferralEvents = await prisma.auditEvent.findMany({
-        where: { targetType: 'donor', action: { in: ['donor.deferral_created', 'donor.deferral_resolved'] } },
+        where: {
+          targetType: 'donor',
+          action: { in: ['donor.deferral_created', 'donor.deferral_resolved'] },
+        },
       });
       const deferralActions = new Set(deferralEvents.map((e) => e.action));
       expect(deferralActions).toContain('donor.deferral_created');

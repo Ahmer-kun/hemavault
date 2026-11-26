@@ -1,11 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import {
-  Facility,
-  MembershipStatus,
-  Prisma,
-  Role,
-  UserStatus,
-} from '@prisma/client';
+import { Facility, MembershipStatus, Prisma, Role, UserStatus } from '@prisma/client';
 import { PrismaService } from '../../../common/database/prisma.service';
 
 export interface FacilityMembershipView {

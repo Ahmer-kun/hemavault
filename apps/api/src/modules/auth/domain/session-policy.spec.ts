@@ -32,7 +32,13 @@ describe('session-policy', () => {
     });
 
     it('rejects a revoked session even when otherwise live', () => {
-      expect(isSessionLive({ ...base, revokedAt: new Date('2026-01-01T00:10:00Z'), now: new Date('2026-01-01T01:00:00Z') })).toBe(false);
+      expect(
+        isSessionLive({
+          ...base,
+          revokedAt: new Date('2026-01-01T00:10:00Z'),
+          now: new Date('2026-01-01T01:00:00Z'),
+        }),
+      ).toBe(false);
     });
   });
 
@@ -45,7 +51,10 @@ describe('session-policy', () => {
 
   describe('applyLoginFailure', () => {
     it('increments attempts below the threshold without locking', () => {
-      expect(applyLoginFailure(1, new Date(), 5, 900)).toEqual({ lockedUntilAt: null, attempts: 2 });
+      expect(applyLoginFailure(1, new Date(), 5, 900)).toEqual({
+        lockedUntilAt: null,
+        attempts: 2,
+      });
     });
 
     it('locks the account at the threshold', () => {
@@ -58,11 +67,15 @@ describe('session-policy', () => {
 
   describe('isUserLocked', () => {
     it('unlocks when the lock window has passed', () => {
-      expect(isUserLocked(new Date('2026-01-01T00:15:00Z'), new Date('2026-01-01T00:15:01Z'))).toBe(false);
+      expect(isUserLocked(new Date('2026-01-01T00:15:00Z'), new Date('2026-01-01T00:15:01Z'))).toBe(
+        false,
+      );
     });
 
     it('locks while inside the window', () => {
-      expect(isUserLocked(new Date('2026-01-01T00:15:00Z'), new Date('2026-01-01T00:05:00Z'))).toBe(true);
+      expect(isUserLocked(new Date('2026-01-01T00:15:00Z'), new Date('2026-01-01T00:05:00Z'))).toBe(
+        true,
+      );
     });
   });
 

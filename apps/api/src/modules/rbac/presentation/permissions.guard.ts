@@ -3,7 +3,13 @@ import { Reflector } from '@nestjs/core';
 import type { Request } from 'express';
 import { authenticationRequiredError } from '../../auth/domain/auth.errors';
 import type { AuthenticatedRequest } from '../../auth/presentation/authenticated-request';
-import { ActorContext, canAnywhere, canAtFacility, canGlobally, evaluatePermissions } from '../domain/policy';
+import {
+  ActorContext,
+  canAnywhere,
+  canAtFacility,
+  canGlobally,
+  evaluatePermissions,
+} from '../domain/policy';
 import { permissionContextMissingError } from '../domain/rbac.errors';
 import { RbacService } from '../application/rbac.service';
 import { PERMISSIONS_KEY, PermissionRequirement } from './permissions.decorators';
@@ -72,7 +78,9 @@ export class PermissionsGuard implements CanActivate {
   }
 
   private resolveFacilityId(request: Request, param: string | undefined): string | null {
-    const fromParams = (request.params as Record<string, string> | undefined)?.[param ?? 'facilityId'];
+    const fromParams = (request.params as Record<string, string> | undefined)?.[
+      param ?? 'facilityId'
+    ];
     if (fromParams) {
       return fromParams;
     }

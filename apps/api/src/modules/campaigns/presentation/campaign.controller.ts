@@ -15,10 +15,7 @@ import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { CsrfGuard } from '../../auth/presentation/csrf.guard';
 import type { AuthenticatedRequest } from '../../auth/presentation/authenticated-request';
 import type { ActorContext } from '../../rbac/domain/policy';
-import {
-  RequireAnywhere,
-  CurrentActor,
-} from '../../rbac/presentation/permissions.decorators';
+import { RequireAnywhere, CurrentActor } from '../../rbac/presentation/permissions.decorators';
 import {
   CampaignPageResult,
   CampaignService,
@@ -112,8 +109,12 @@ export class CampaignController {
       campaignId,
       {
         ...(body.name !== undefined ? { name: body.name } : {}),
-        ...(body.description !== undefined ? { description: body.description === '' ? null : body.description } : {}),
-        ...(body.location !== undefined ? { location: body.location === '' ? null : body.location } : {}),
+        ...(body.description !== undefined
+          ? { description: body.description === '' ? null : body.description }
+          : {}),
+        ...(body.location !== undefined
+          ? { location: body.location === '' ? null : body.location }
+          : {}),
         ...(body.startsAt !== undefined ? { startsAt: new Date(body.startsAt) } : {}),
         ...(body.endsAt !== undefined ? { endsAt: new Date(body.endsAt) } : {}),
         ...(body.targetUnits !== undefined ? { targetUnits: body.targetUnits } : {}),
@@ -168,7 +169,11 @@ export class CampaignController {
   ): Promise<Envelope<RegistrationView>> {
     // donorReference is reserved for staff-assisted check-in-era flows; self-service always books for the acting donor.
     void body;
-    const data = await this.campaignService.registerForCampaign(actor, campaignId, this.context(req));
+    const data = await this.campaignService.registerForCampaign(
+      actor,
+      campaignId,
+      this.context(req),
+    );
     return { data, meta: { requestId: req.requestId } };
   }
 
@@ -189,6 +194,18 @@ export class CampaignController {
       registrationId,
       this.context(req),
     );
+    return { data, meta: { requestId: req.requestId } };
+  }
+
+  @Get(':campaignId/registrations/me')
+  @ApiBearerAuth()
+  @ApiOperation({ summary: "Get the signed-in donor's own registration for a campaign." })
+  async myRegistration(
+    @CurrentActor() actor: ActorContext,
+    @Param('campaignId') campaignId: string,
+    @Req() req: AuthenticatedRequest,
+  ): Promise<Envelope<RegistrationView | null>> {
+    const data = await this.campaignService.getMyRegistration(actor, campaignId);
     return { data, meta: { requestId: req.requestId } };
   }
 

@@ -2,17 +2,22 @@ import 'reflect-metadata';
 
 import { randomUUID } from 'node:crypto';
 import {
-  PrismaClient,
-  UnitState,
-  OrganizationStatus,
+  BloodGroup,
+  DonationState,
   FacilityStatus,
   FacilityType,
+  OrganizationStatus,
+  Prisma,
+  PrismaClient,
   BloodRequestStatus,
   RequestUrgency,
   ReservationStatus,
+  UnitState,
+  UserStatus,
 } from '@prisma/client';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { ConfigService } from '@nestjs/config';
+import { ActorContext } from '../src/modules/rbac/domain/policy';
 import { RequestReservationService } from '../src/modules/inventory/application/request-reservation.service';
 import { ExpiryService } from '../src/modules/inventory/application/expiry.service';
 import { InventoryMovementService } from '../src/modules/inventory/application/inventory-movement.service';
@@ -32,8 +37,14 @@ const describeIf = TEST_URL ? describe : describe.skip;
 
 function assertSafeTestDatabase(url: string): void {
   const lower = url.toLowerCase();
-  if (lower.includes('supabase') || lower.includes('pooler.supabase') || lower.includes('.supabase.co')) {
-    throw new Error('Refusing to run reservation concurrency tests against a Supabase/shared database URL.');
+  if (
+    lower.includes('supabase') ||
+    lower.includes('pooler.supabase') ||
+    lower.includes('.supabase.co')
+  ) {
+    throw new Error(
+      'Refusing to run reservation concurrency tests against a Supabase/shared database URL.',
+    );
   }
 }
 
@@ -48,26 +59,30 @@ describeIf('Request reservation concurrency (real PostgreSQL)', () => {
   let ruleSetId: string;
   let actorUserId: string;
 
-  const actor = {
+  const actor: ActorContext = {
     userId: '',
     sessionId: 's',
     globalPermissions: new Set(['inventory.reserve', 'request.read']),
     facilityPermissions: new Map<string, ReadonlySet<string>>(),
-  } as any;
+  };
 
-  async function createUnit(state: UnitState = UnitState.AVAILABLE, expiresAt = new Date(Date.now() + 30 * 86400000), extra: any = {}) {
+  async function createUnit(
+    state: UnitState = UnitState.AVAILABLE,
+    expiresAt = new Date(Date.now() + 30 * 86400000),
+    extra: Partial<Prisma.BloodComponentUnitUncheckedCreateInput> = {},
+  ) {
     return prisma.bloodComponentUnit.create({
       data: {
         publicCode: `RR-${randomUUID().slice(0, 8)}`.toUpperCase(),
         donationId: (await getOrCreateDonation()).id,
         componentTypeId,
         facilityId,
-        bloodGroup: 'A_POS' as any,
+        bloodGroup: BloodGroup.A_POS,
         state,
         collectionAt: new Date(),
         expiresAt,
         ...extra,
-      },
+      } as unknown as Prisma.BloodComponentUnitUncheckedCreateInput,
     });
   }
 
@@ -78,7 +93,11 @@ describeIf('Request reservation concurrency (real PostgreSQL)', () => {
         facilityId,
         urgency: RequestUrgency.NORMAL,
         status: BloodRequestStatus.APPROVED,
-        lines: { create: [{ componentTypeId, bloodGroupRequired: 'A_POS' as any, quantityRequested: qty }] },
+        lines: {
+          create: [
+            { componentTypeId, bloodGroupRequired: BloodGroup.A_POS, quantityRequested: qty },
+          ],
+        },
       },
       include: { lines: true },
     });
@@ -94,13 +113,17 @@ describeIf('Request reservation concurrency (real PostgreSQL)', () => {
       data: {
         email: `rr-donor-${randomUUID()}@test.local`,
         passwordHash: 'not-used',
-        status: 'ACTIVE',
+        status: UserStatus.ACTIVE,
         emailVerifiedAt: new Date(),
-      } as any,
+      },
     });
     donorUserId = user.id;
     const donor = await prisma.donorProfile.create({
-      data: { publicCode: `RDN-${randomUUID().slice(0, 8)}`.toUpperCase(), name: 'RR Donor', userId: user.id },
+      data: {
+        publicCode: `RDN-${randomUUID().slice(0, 8)}`.toUpperCase(),
+        name: 'RR Donor',
+        userId: user.id,
+      },
     });
     donorProfileId = donor.id;
     const d = await prisma.donation.create({
@@ -108,11 +131,11 @@ describeIf('Request reservation concurrency (real PostgreSQL)', () => {
         publicCode: `RDO-${randomUUID().slice(0, 8)}`.toUpperCase(),
         donorProfileId: donor.id,
         facilityId,
-        state: 'RELEASED',
+        state: DonationState.RELEASED,
         scheduledFor: new Date(),
         collectedAt: new Date(),
-        bloodGroup: 'A_POS' as any,
-      } as any,
+        bloodGroup: BloodGroup.A_POS,
+      },
     });
     donationId = d.id;
     return d;
@@ -132,19 +155,36 @@ describeIf('Request reservation concurrency (real PostgreSQL)', () => {
     service = new RequestReservationService(prisma, expiryService, ruleSetRepo, config, audit);
 
     const org = await prisma.organization.create({
-      data: { code: `RR${Date.now()}`.slice(0, 10), name: 'RR Org', status: OrganizationStatus.ACTIVE },
+      data: {
+        code: `RR${Date.now()}`.slice(0, 10),
+        name: 'RR Org',
+        status: OrganizationStatus.ACTIVE,
+      },
     });
     orgId = org.id;
     const fac = await prisma.facility.create({
-      data: { organizationId: orgId, code: `RRF${Date.now()}`.slice(0, 10), name: 'RR Fac', type: FacilityType.BLOOD_BANK, status: FacilityStatus.ACTIVE },
+      data: {
+        organizationId: orgId,
+        code: `RRF${Date.now()}`.slice(0, 10),
+        name: 'RR Fac',
+        type: FacilityType.BLOOD_BANK,
+        status: FacilityStatus.ACTIVE,
+      },
     });
     facilityId = fac.id;
     const actorUser = await prisma.user.create({
-      data: { email: `rr-actor-${randomUUID()}@test.local`, passwordHash: 'not-used', status: 'ACTIVE', emailVerifiedAt: new Date() } as any,
+      data: {
+        email: `rr-actor-${randomUUID()}@test.local`,
+        passwordHash: 'not-used',
+        status: UserStatus.ACTIVE,
+        emailVerifiedAt: new Date(),
+      },
     });
     actorUserId = actorUser.id;
     actor.userId = actorUserId;
-    actor.facilityPermissions = new Map([[facilityId, new Set(['inventory.reserve', 'request.read', 'inventory.release_reservation'])]]);
+    actor.facilityPermissions = new Map([
+      [facilityId, new Set(['inventory.reserve', 'request.read', 'inventory.release_reservation'])],
+    ]);
 
     const ct = await prisma.componentType.findFirst({ where: { isActive: true } });
     if (!ct) throw new Error('No component type');
@@ -166,8 +206,8 @@ describeIf('Request reservation concurrency (real PostgreSQL)', () => {
       data: {
         ruleSetId,
         componentTypeId,
-        recipientBloodGroup: 'A_POS' as any,
-        donorBloodGroup: 'A_POS' as any,
+        recipientBloodGroup: BloodGroup.A_POS,
+        donorBloodGroup: BloodGroup.A_POS,
         isCompatible: true,
         priority: 1,
       },
@@ -181,8 +221,8 @@ describeIf('Request reservation concurrency (real PostgreSQL)', () => {
         status: BloodRequestStatus.APPROVED,
         lines: {
           create: [
-            { componentTypeId, bloodGroupRequired: 'A_POS' as any, quantityRequested: 2 },
-            { componentTypeId, bloodGroupRequired: 'A_POS' as any, quantityRequested: 1 },
+            { componentTypeId, bloodGroupRequired: BloodGroup.A_POS, quantityRequested: 2 },
+            { componentTypeId, bloodGroupRequired: BloodGroup.A_POS, quantityRequested: 1 },
           ],
         },
       },
@@ -222,15 +262,25 @@ describeIf('Request reservation concurrency (real PostgreSQL)', () => {
   it('only one concurrent reservation succeeds for the same unit (no double active claim)', async () => {
     const unit = await createUnit();
     const [a, b] = await Promise.allSettled([
-      service.createForRequest(actor, { requestId, items: [{ unitId: unit.id, requestLineId: lineId }] }, { requestId: 'c1' }),
-      service.createForRequest(actor, { requestId, items: [{ unitId: unit.id, requestLineId: lineId }] }, { requestId: 'c2' }),
+      service.createForRequest(
+        actor,
+        { requestId, items: [{ unitId: unit.id, requestLineId: lineId }] },
+        { requestId: 'c1' },
+      ),
+      service.createForRequest(
+        actor,
+        { requestId, items: [{ unitId: unit.id, requestLineId: lineId }] },
+        { requestId: 'c2' },
+      ),
     ]);
     const fulfilled = [a, b].filter((r) => r.status === 'fulfilled');
     const rejected = [a, b].filter((r) => r.status === 'rejected');
     expect(fulfilled).toHaveLength(1);
     expect(rejected).toHaveLength(1);
 
-    const activeClaims = await prisma.reservationItem.count({ where: { unitId: unit.id, isActive: true } });
+    const activeClaims = await prisma.reservationItem.count({
+      where: { unitId: unit.id, isActive: true },
+    });
     expect(activeClaims).toBe(1);
     const movements = await prisma.inventoryMovement.count({
       where: { unitId: unit.id, movementType: 'RESERVED', toState: UnitState.RESERVED },
@@ -246,11 +296,17 @@ describeIf('Request reservation concurrency (real PostgreSQL)', () => {
     const u2 = await createUnit(UnitState.AVAILABLE, new Date(Date.now() + 12 * 86400000));
     const result = await service.createForRequest(
       actor,
-      { requestId: rid, items: [{ unitId: u1.id, requestLineId: lid }, { unitId: u2.id, requestLineId: lid }] },
+      {
+        requestId: rid,
+        items: [
+          { unitId: u1.id, requestLineId: lid },
+          { unitId: u2.id, requestLineId: lid },
+        ],
+      },
       { requestId: 'c3' },
     );
-    expect((result as any).idempotent).toBe(false);
-    expect((result as any).reservation.items).toHaveLength(2);
+    expect(result.idempotent).toBe(false);
+    expect(result.reservation.items).toHaveLength(2);
     const line = await prisma.bloodRequestLine.findUnique({ where: { id: lid } });
     expect(line?.quantityReserved).toBe(2);
   });
@@ -259,12 +315,22 @@ describeIf('Request reservation concurrency (real PostgreSQL)', () => {
     const { requestId: rid, lineId: lid } = await createApprovedRequest(1);
     const unit = await createUnit();
     const key = `idem-${randomUUID()}`;
-    const first = await service.createForRequest(actor, { requestId: rid, items: [{ unitId: unit.id, requestLineId: lid }], idempotencyKey: key }, { requestId: 'c4' });
-    const second = await service.createForRequest(actor, { requestId: rid, items: [{ unitId: unit.id, requestLineId: lid }], idempotencyKey: key }, { requestId: 'c5' });
-    expect((first as any).idempotent).toBe(false);
-    expect((second as any).idempotent).toBe(true);
-    expect((second as any).reservation.id).toBe((first as any).reservation.id);
-    const activeClaims = await prisma.reservationItem.count({ where: { unitId: unit.id, isActive: true } });
+    const first = await service.createForRequest(
+      actor,
+      { requestId: rid, items: [{ unitId: unit.id, requestLineId: lid }], idempotencyKey: key },
+      { requestId: 'c4' },
+    );
+    const second = await service.createForRequest(
+      actor,
+      { requestId: rid, items: [{ unitId: unit.id, requestLineId: lid }], idempotencyKey: key },
+      { requestId: 'c5' },
+    );
+    expect(first.idempotent).toBe(false);
+    expect(second.idempotent).toBe(true);
+    expect(second.reservation.id).toBe(first.reservation.id);
+    const activeClaims = await prisma.reservationItem.count({
+      where: { unitId: unit.id, isActive: true },
+    });
     expect(activeClaims).toBe(1);
   });
 
@@ -272,34 +338,56 @@ describeIf('Request reservation concurrency (real PostgreSQL)', () => {
     const { requestId: rid, lineId: lid } = await createApprovedRequest(5);
     const expired = await createUnit(UnitState.AVAILABLE, new Date(Date.now() - 86400000));
     await expect(
-      service.createForRequest(actor, { requestId: rid, items: [{ unitId: expired.id, requestLineId: lid }] }, { requestId: 'c6' }),
+      service.createForRequest(
+        actor,
+        { requestId: rid, items: [{ unitId: expired.id, requestLineId: lid }] },
+        { requestId: 'c6' },
+      ),
     ).rejects.toMatchObject({ response: expect.objectContaining({ code: 'UNIT_NOT_AVAILABLE' }) });
 
     const recalled = await createUnit(UnitState.RECALLED);
     await expect(
-      service.createForRequest(actor, { requestId: rid, items: [{ unitId: recalled.id, requestLineId: lid }] }, { requestId: 'c7' }),
+      service.createForRequest(
+        actor,
+        { requestId: rid, items: [{ unitId: recalled.id, requestLineId: lid }] },
+        { requestId: 'c7' },
+      ),
     ).rejects.toMatchObject({ response: expect.objectContaining({ code: 'UNIT_NOT_AVAILABLE' }) });
 
     const quarantined = await createUnit(UnitState.QUARANTINED);
     await expect(
-      service.createForRequest(actor, { requestId: rid, items: [{ unitId: quarantined.id, requestLineId: lid }] }, { requestId: 'c8' }),
+      service.createForRequest(
+        actor,
+        { requestId: rid, items: [{ unitId: quarantined.id, requestLineId: lid }] },
+        { requestId: 'c8' },
+      ),
     ).rejects.toMatchObject({ response: expect.objectContaining({ code: 'UNIT_NOT_AVAILABLE' }) });
   });
 
   it('enforces DB constraint: only one active claim per unit', async () => {
     const unit = await createUnit();
-    const res = await prisma.reservation.create({ data: { facilityId, requestId, status: ReservationStatus.ACTIVE } });
-    await prisma.reservationItem.create({ data: { reservationId: res.id, unitId: unit.id, requestLineId: lineId, isActive: true } });
+    const res = await prisma.reservation.create({
+      data: { facilityId, requestId, status: ReservationStatus.ACTIVE },
+    });
+    await prisma.reservationItem.create({
+      data: { reservationId: res.id, unitId: unit.id, requestLineId: lineId, isActive: true },
+    });
     await expect(
-      prisma.reservationItem.create({ data: { reservationId: res.id, unitId: unit.id, requestLineId: lineId, isActive: true } }),
+      prisma.reservationItem.create({
+        data: { reservationId: res.id, unitId: unit.id, requestLineId: lineId, isActive: true },
+      }),
     ).rejects.toBeTruthy();
   });
 
   it('release returns units to AVAILABLE, deactivates claims, decrements line quantities, and records movements', async () => {
     const { requestId: rid, lineId: lid } = await createApprovedRequest(1);
     const unit = await createUnit();
-    const created = await service.createForRequest(actor, { requestId: rid, items: [{ unitId: unit.id, requestLineId: lid }] }, { requestId: 'c9' });
-    const reservationId = (created as any).reservation.id;
+    const created = await service.createForRequest(
+      actor,
+      { requestId: rid, items: [{ unitId: unit.id, requestLineId: lid }] },
+      { requestId: 'c9' },
+    );
+    const reservationId = created.reservation.id;
     const midLine = await prisma.bloodRequestLine.findUnique({ where: { id: lid } });
     expect(midLine?.quantityReserved).toBe(1);
 
@@ -310,19 +398,27 @@ describeIf('Request reservation concurrency (real PostgreSQL)', () => {
     expect(active).toBe(0);
     const afterLine = await prisma.bloodRequestLine.findUnique({ where: { id: lid } });
     expect(afterLine?.quantityReserved).toBe(0);
-    const releasedMovement = await prisma.inventoryMovement.count({ where: { reservationId, movementType: 'RESERVATION_RELEASED' } });
+    const releasedMovement = await prisma.inventoryMovement.count({
+      where: { reservationId, movementType: 'RESERVATION_RELEASED' },
+    });
     expect(releasedMovement).toBe(1);
   });
 
   it('cancel works like release and sets reservation CANCELLED', async () => {
     const { requestId: rid, lineId: lid } = await createApprovedRequest(1);
     const unit = await createUnit();
-    const created = await service.createForRequest(actor, { requestId: rid, items: [{ unitId: unit.id, requestLineId: lid }] }, { requestId: 'c11' });
-    const reservationId = (created as any).reservation.id;
+    const created = await service.createForRequest(
+      actor,
+      { requestId: rid, items: [{ unitId: unit.id, requestLineId: lid }] },
+      { requestId: 'c11' },
+    );
+    const reservationId = created.reservation.id;
     await service.cancel(actor, reservationId, 'cancelled', { requestId: 'c12' });
     const res = await prisma.reservation.findUnique({ where: { id: reservationId } });
     expect(res?.status).toBe(ReservationStatus.CANCELLED);
-    expect((await prisma.bloodComponentUnit.findUnique({ where: { id: unit.id } }))?.state).toBe(UnitState.AVAILABLE);
+    expect((await prisma.bloodComponentUnit.findUnique({ where: { id: unit.id } }))?.state).toBe(
+      UnitState.AVAILABLE,
+    );
   });
 
   it('transaction rollback on failure does not partially reserve', async () => {
@@ -332,11 +428,21 @@ describeIf('Request reservation concurrency (real PostgreSQL)', () => {
     await expect(
       service.createForRequest(
         actor,
-        { requestId: rid, items: [{ unitId: good.id, requestLineId: lid }, { unitId: quarantined.id, requestLineId: lid }] },
+        {
+          requestId: rid,
+          items: [
+            { unitId: good.id, requestLineId: lid },
+            { unitId: quarantined.id, requestLineId: lid },
+          ],
+        },
         { requestId: 'c13' },
       ),
     ).rejects.toBeTruthy();
-    expect((await prisma.bloodComponentUnit.findUnique({ where: { id: good.id } }))?.state).toBe(UnitState.AVAILABLE);
-    expect(await prisma.reservationItem.count({ where: { unitId: good.id, isActive: true } })).toBe(0);
+    expect((await prisma.bloodComponentUnit.findUnique({ where: { id: good.id } }))?.state).toBe(
+      UnitState.AVAILABLE,
+    );
+    expect(await prisma.reservationItem.count({ where: { unitId: good.id, isActive: true } })).toBe(
+      0,
+    );
   });
 });

@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import {
   canCancelIssuance,
   canConfirmIssuance,
+  canReceiveIssuance,
   computeRequestFulfillmentStatus,
   isRequestIssuable,
 } from './issuance-workflow';
@@ -33,6 +34,17 @@ describe('issuance workflow rules', () => {
     // Issued units cannot be returned to available inventory.
     expect(canCancelIssuance(IssuanceStatus.CONFIRMED)).toBe(false);
     expect(canCancelIssuance(IssuanceStatus.CANCELLED)).toBe(false);
+  });
+
+  it('only receives a confirmed issuance and never reopens it', () => {
+    expect(canReceiveIssuance(IssuanceStatus.CONFIRMED)).toBe(true);
+    for (const status of [
+      IssuanceStatus.CREATED,
+      IssuanceStatus.CANCELLED,
+      IssuanceStatus.RECEIVED_BY_DESTINATION,
+    ]) {
+      expect(canReceiveIssuance(status)).toBe(false);
+    }
   });
 
   it('derives RESERVED -> PARTIALLY_FULFILLED -> FULFILLED from line counters', () => {

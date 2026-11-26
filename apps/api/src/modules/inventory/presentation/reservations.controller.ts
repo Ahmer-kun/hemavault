@@ -45,7 +45,12 @@ export class ReservationsController {
     @Body() body: ReleaseReservationDto,
     @Req() req: AuthenticatedRequest,
   ): Promise<Envelope<unknown>> {
-    const data = await this.reservations.release(actor, reservationId, body?.reason?.trim() || null, ctx(req));
+    const data = await this.reservations.release(
+      actor,
+      reservationId,
+      body?.reason?.trim() || null,
+      ctx(req),
+    );
     return { data, meta: { requestId: req.requestId } };
   }
 
@@ -72,7 +77,12 @@ export class ReservationsController {
     @Body() body: ReleaseReservationDto,
     @Req() req: AuthenticatedRequest,
   ): Promise<Envelope<unknown>> {
-    const data = await this.reservations.cancel(actor, reservationId, body?.reason?.trim() || null, ctx(req));
+    const data = await this.reservations.cancel(
+      actor,
+      reservationId,
+      body?.reason?.trim() || null,
+      ctx(req),
+    );
     return { data, meta: { requestId: req.requestId } };
   }
 }

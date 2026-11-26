@@ -11,13 +11,19 @@ const TERMINAL = new Set<BloodRequestStatus>([
 
 const ALLOWED: Record<BloodRequestStatus, Set<BloodRequestStatus>> = {
   [BloodRequestStatus.DRAFT]: new Set([BloodRequestStatus.SUBMITTED, BloodRequestStatus.CANCELLED]),
-  [BloodRequestStatus.SUBMITTED]: new Set([BloodRequestStatus.UNDER_REVIEW, BloodRequestStatus.CANCELLED]),
+  [BloodRequestStatus.SUBMITTED]: new Set([
+    BloodRequestStatus.UNDER_REVIEW,
+    BloodRequestStatus.CANCELLED,
+  ]),
   [BloodRequestStatus.UNDER_REVIEW]: new Set([
     BloodRequestStatus.APPROVED,
     BloodRequestStatus.REJECTED,
     BloodRequestStatus.CANCELLED,
   ]),
-  [BloodRequestStatus.APPROVED]: new Set([BloodRequestStatus.RESERVED, BloodRequestStatus.CANCELLED]),
+  [BloodRequestStatus.APPROVED]: new Set([
+    BloodRequestStatus.RESERVED,
+    BloodRequestStatus.CANCELLED,
+  ]),
   [BloodRequestStatus.RESERVED]: new Set([
     BloodRequestStatus.PARTIALLY_FULFILLED,
     BloodRequestStatus.FULFILLED,
@@ -45,7 +51,10 @@ export function canTransitionRequest(from: BloodRequestStatus, to: BloodRequestS
   return ALLOWED[from]?.has(to) ?? false;
 }
 
-export function assertValidRequestTransition(from: BloodRequestStatus, to: BloodRequestStatus): void {
+export function assertValidRequestTransition(
+  from: BloodRequestStatus,
+  to: BloodRequestStatus,
+): void {
   if (from === to) throw new Error('REQUEST_TRANSITION_SAME_STATE');
   if (TERMINAL.has(from)) throw new Error('REQUEST_TERMINAL_STATE');
   if (!canTransitionRequest(from, to)) throw new Error('INVALID_REQUEST_TRANSITION');

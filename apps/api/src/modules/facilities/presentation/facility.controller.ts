@@ -28,12 +28,7 @@ import {
   MembershipListResult,
   RequestContext,
 } from '../application/facility.service';
-import {
-  AddMemberDto,
-  CreateFacilityDto,
-  PageQueryDto,
-  UpdateFacilityDto,
-} from './facility.dto';
+import { AddMemberDto, CreateFacilityDto, PageQueryDto, UpdateFacilityDto } from './facility.dto';
 
 interface Envelope<T> {
   data: T;
@@ -116,7 +111,12 @@ export class FacilityController {
     @Query() query: PageQueryDto,
     @Req() req: AuthenticatedRequest,
   ): Promise<Envelope<MembershipListResult>> {
-    const data = await this.facilityService.listMembers(actor, facilityId, query.limit, query.offset);
+    const data = await this.facilityService.listMembers(
+      actor,
+      facilityId,
+      query.limit,
+      query.offset,
+    );
     return { data, meta: { requestId: req.requestId } };
   }
 

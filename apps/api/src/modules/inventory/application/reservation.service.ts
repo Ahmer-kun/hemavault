@@ -21,7 +21,12 @@ export class ReservationService {
   async reserveUnit(input: ReserveUnitInput) {
     if (input.idempotencyKey) {
       const existing = await this.prisma.reservation.findUnique({
-        where: { facilityId_idempotencyKey: { facilityId: input.facilityId, idempotencyKey: input.idempotencyKey } },
+        where: {
+          facilityId_idempotencyKey: {
+            facilityId: input.facilityId,
+            idempotencyKey: input.idempotencyKey,
+          },
+        },
         include: { items: true },
       });
       if (existing) return { reservation: existing, idempotent: true };
@@ -30,21 +35,31 @@ export class ReservationService {
     return this.prisma.$transaction(async (tx) => {
       if (input.idempotencyKey) {
         const existing = await tx.reservation.findUnique({
-          where: { facilityId_idempotencyKey: { facilityId: input.facilityId, idempotencyKey: input.idempotencyKey } },
+          where: {
+            facilityId_idempotencyKey: {
+              facilityId: input.facilityId,
+              idempotencyKey: input.idempotencyKey,
+            },
+          },
           include: { items: true },
         });
         if (existing) return { reservation: existing, idempotent: true };
       }
 
-      const rows = await tx.$queryRaw<Array<{ id: string; state: UnitState; expiresAt: Date; facilityId: string }>>(
+      const rows = await tx.$queryRaw<
+        Array<{ id: string; state: UnitState; expiresAt: Date; facilityId: string }>
+      >(
         Prisma.sql`SELECT id, state, "expiresAt", "facilityId" FROM "BloodComponentUnit" WHERE id = ${input.unitId} FOR UPDATE`,
       );
       const unit = rows[0];
       if (!unit) throw new Error('INVENTORY_UNIT_NOT_FOUND');
       if (unit.facilityId !== input.facilityId) throw new Error('FACILITY_SCOPE_VIOLATION');
-      if (this.expiryService.getEffectiveState(unit) !== UnitState.AVAILABLE) throw new Error('UNIT_NOT_AVAILABLE');
+      if (this.expiryService.getEffectiveState(unit) !== UnitState.AVAILABLE)
+        throw new Error('UNIT_NOT_AVAILABLE');
 
-      const active = await tx.reservationItem.findFirst({ where: { unitId: input.unitId, isActive: true } });
+      const active = await tx.reservationItem.findFirst({
+        where: { unitId: input.unitId, isActive: true },
+      });
       if (active) throw new Error('UNIT_ALREADY_RESERVED');
 
       let reservation = input.reservationId
@@ -83,7 +98,10 @@ export class ReservationService {
         },
       });
 
-      const result = await tx.reservation.findUnique({ where: { id: reservation.id }, include: { items: true } });
+      const result = await tx.reservation.findUnique({
+        where: { id: reservation.id },
+        include: { items: true },
+      });
       return { reservation: result, idempotent: false };
     });
   }

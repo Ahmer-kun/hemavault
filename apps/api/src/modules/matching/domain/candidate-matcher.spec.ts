@@ -1,7 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { BloodGroup, ComponentCategory, UnitState } from '@prisma/client';
 import { matchRequestLine } from './candidate-matcher';
-import { CandidateUnitInput, CompatibilityRuleInput, RequestLineMatchInput } from './matching.types';
+import {
+  CandidateUnitInput,
+  CompatibilityRuleInput,
+  RequestLineMatchInput,
+} from './matching.types';
 
 const expiry = {
   getEffectiveState: (unit: { state: UnitState; expiresAt: Date }) => {
@@ -61,7 +65,12 @@ describe('matchRequestLine (NON-CLINICAL fixture rules)', () => {
       [{ hasActiveReservationClaim: true }, 'RESERVED_OR_ACTIVELY_CLAIMED'],
     ];
     for (const [override, reason] of cases) {
-      const result = matchRequestLine(line, [unit({ id: reason, ...override })], [allowSameGroupRule], expiry);
+      const result = matchRequestLine(
+        line,
+        [unit({ id: reason, ...override })],
+        [allowSameGroupRule],
+        expiry,
+      );
       expect(result.candidates[0]?.eligible).toBe(false);
       expect(result.candidates[0]?.exclusionReasons).toContain(reason);
     }
@@ -90,7 +99,11 @@ describe('matchRequestLine (NON-CLINICAL fixture rules)', () => {
       [allowSameGroupRule],
       expiry,
     );
-    expect(result.candidates.filter((c) => c.eligible).map((c) => c.unitId)).toEqual(['sooner', 'middle', 'later']);
+    expect(result.candidates.filter((c) => c.eligible).map((c) => c.unitId)).toEqual([
+      'sooner',
+      'middle',
+      'later',
+    ]);
     expect(result.candidates.find((c) => c.unitId === 'sooner')?.fefoRank).toBe(1);
   });
 

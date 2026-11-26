@@ -6,11 +6,13 @@ export class StorageLocationService {
   constructor(private readonly prisma: PrismaService) {}
 
   list(facilityId: string) {
-    return this.prisma.storageLocation.findMany({ where: { facilityId, isActive: true }, orderBy: { code: 'asc' } });
+    return this.prisma.storageLocation.findMany({
+      where: { facilityId, isActive: true },
+      orderBy: { code: 'asc' },
+    });
   }
 
   findById(id: string) {
     return this.prisma.storageLocation.findUnique({ where: { id } });
   }
 }
-

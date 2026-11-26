@@ -9,20 +9,40 @@ import {
 describe('request state machine', () => {
   it('accepts documented happy-path transitions', () => {
     expect(canTransitionRequest(BloodRequestStatus.DRAFT, BloodRequestStatus.SUBMITTED)).toBe(true);
-    expect(canTransitionRequest(BloodRequestStatus.SUBMITTED, BloodRequestStatus.UNDER_REVIEW)).toBe(true);
-    expect(canTransitionRequest(BloodRequestStatus.UNDER_REVIEW, BloodRequestStatus.APPROVED)).toBe(true);
-    expect(canTransitionRequest(BloodRequestStatus.APPROVED, BloodRequestStatus.RESERVED)).toBe(true);
-    expect(canTransitionRequest(BloodRequestStatus.RESERVED, BloodRequestStatus.PARTIALLY_FULFILLED)).toBe(true);
-    expect(canTransitionRequest(BloodRequestStatus.PARTIALLY_FULFILLED, BloodRequestStatus.FULFILLED)).toBe(true);
-    expect(canTransitionRequest(BloodRequestStatus.RESERVED, BloodRequestStatus.FULFILLED)).toBe(true);
+    expect(
+      canTransitionRequest(BloodRequestStatus.SUBMITTED, BloodRequestStatus.UNDER_REVIEW),
+    ).toBe(true);
+    expect(canTransitionRequest(BloodRequestStatus.UNDER_REVIEW, BloodRequestStatus.APPROVED)).toBe(
+      true,
+    );
+    expect(canTransitionRequest(BloodRequestStatus.APPROVED, BloodRequestStatus.RESERVED)).toBe(
+      true,
+    );
+    expect(
+      canTransitionRequest(BloodRequestStatus.RESERVED, BloodRequestStatus.PARTIALLY_FULFILLED),
+    ).toBe(true);
+    expect(
+      canTransitionRequest(BloodRequestStatus.PARTIALLY_FULFILLED, BloodRequestStatus.FULFILLED),
+    ).toBe(true);
+    expect(canTransitionRequest(BloodRequestStatus.RESERVED, BloodRequestStatus.FULFILLED)).toBe(
+      true,
+    );
   });
 
   it('allows documented cancellation/expiry/rejection paths', () => {
     expect(canTransitionRequest(BloodRequestStatus.DRAFT, BloodRequestStatus.CANCELLED)).toBe(true);
-    expect(canTransitionRequest(BloodRequestStatus.SUBMITTED, BloodRequestStatus.CANCELLED)).toBe(true);
-    expect(canTransitionRequest(BloodRequestStatus.UNDER_REVIEW, BloodRequestStatus.REJECTED)).toBe(true);
-    expect(canTransitionRequest(BloodRequestStatus.RESERVED, BloodRequestStatus.EXPIRED)).toBe(true);
-    expect(canTransitionRequest(BloodRequestStatus.PARTIALLY_FULFILLED, BloodRequestStatus.CANCELLED)).toBe(true);
+    expect(canTransitionRequest(BloodRequestStatus.SUBMITTED, BloodRequestStatus.CANCELLED)).toBe(
+      true,
+    );
+    expect(canTransitionRequest(BloodRequestStatus.UNDER_REVIEW, BloodRequestStatus.REJECTED)).toBe(
+      true,
+    );
+    expect(canTransitionRequest(BloodRequestStatus.RESERVED, BloodRequestStatus.EXPIRED)).toBe(
+      true,
+    );
+    expect(
+      canTransitionRequest(BloodRequestStatus.PARTIALLY_FULFILLED, BloodRequestStatus.CANCELLED),
+    ).toBe(true);
   });
 
   it('rejects invalid and terminal transitions', () => {
@@ -42,15 +62,15 @@ describe('request state machine', () => {
   });
 
   it('asserts with stable errors', () => {
-    expect(() => assertValidRequestTransition(BloodRequestStatus.DRAFT, BloodRequestStatus.DRAFT)).toThrow(
-      'REQUEST_TRANSITION_SAME_STATE',
-    );
-    expect(() => assertValidRequestTransition(BloodRequestStatus.REJECTED, BloodRequestStatus.DRAFT)).toThrow(
-      'REQUEST_TERMINAL_STATE',
-    );
-    expect(() => assertValidRequestTransition(BloodRequestStatus.DRAFT, BloodRequestStatus.APPROVED)).toThrow(
-      'INVALID_REQUEST_TRANSITION',
-    );
+    expect(() =>
+      assertValidRequestTransition(BloodRequestStatus.DRAFT, BloodRequestStatus.DRAFT),
+    ).toThrow('REQUEST_TRANSITION_SAME_STATE');
+    expect(() =>
+      assertValidRequestTransition(BloodRequestStatus.REJECTED, BloodRequestStatus.DRAFT),
+    ).toThrow('REQUEST_TERMINAL_STATE');
+    expect(() =>
+      assertValidRequestTransition(BloodRequestStatus.DRAFT, BloodRequestStatus.APPROVED),
+    ).toThrow('INVALID_REQUEST_TRANSITION');
   });
 
   it('flags terminal states', () => {

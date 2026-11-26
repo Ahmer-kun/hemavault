@@ -10,10 +10,7 @@ import {
   deferralNotFoundError,
   donorNotFoundError,
 } from '../domain/donor.errors';
-import {
-  DonationHistoryRow,
-  DonorRepository,
-} from '../infrastructure/donor.repository';
+import { DonationHistoryRow, DonorRepository } from '../infrastructure/donor.repository';
 
 export interface RequestContext {
   requestId: string;
@@ -127,7 +124,12 @@ export class DonorService {
     const scope = this.rbacService.authorizeGlobal(actor, { permissions: ['donor.search'] })
       ? null
       : this.facilityIdsWith(actor, 'donor.search');
-    const page = await this.repository.findDonorPage({ search, facilityScope: scope, limit, offset });
+    const page = await this.repository.findDonorPage({
+      search,
+      facilityScope: scope,
+      limit,
+      offset,
+    });
     return {
       items: page.items.map((profile) => this.toProfileView(profile)),
       total: page.total,
@@ -230,7 +232,10 @@ export class DonorService {
       requestId: context.requestId,
       ipAddress: context.ipAddress,
       userAgent: context.userAgent,
-      metadata: { reasonCode: deferral.reasonCode, expiresAt: deferral.expiresAt?.toISOString() ?? null },
+      metadata: {
+        reasonCode: deferral.reasonCode,
+        expiresAt: deferral.expiresAt?.toISOString() ?? null,
+      },
     });
     return this.toDeferralView(deferral);
   }
@@ -307,7 +312,11 @@ export class DonorService {
     for (let attempt = 0; attempt < 5; attempt += 1) {
       const publicCode = generatePublicCode(DONOR_PUBLIC_CODE_PREFIX);
       try {
-        const created = await this.repository.createProfile({ userId: actor.userId, publicCode, name });
+        const created = await this.repository.createProfile({
+          userId: actor.userId,
+          publicCode,
+          name,
+        });
         if (context) {
           await this.auditService.record({
             actorUserId: actor.userId,
@@ -335,7 +344,11 @@ export class DonorService {
     throw new Error('Unable to allocate a unique donor reference');
   }
 
-  private async assertDonorVisible(actor: ActorContext, profileId: string, permission: string): Promise<void> {
+  private async assertDonorVisible(
+    actor: ActorContext,
+    profileId: string,
+    permission: string,
+  ): Promise<void> {
     if (this.rbacService.authorizeGlobal(actor, { permissions: [permission] })) {
       return;
     }

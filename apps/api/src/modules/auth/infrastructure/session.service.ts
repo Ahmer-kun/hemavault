@@ -22,7 +22,10 @@ export class SessionService {
     private readonly config: AppConfigService,
   ) {}
 
-  async validate(sessionToken: string, csrfToken: string | null): Promise<AuthenticatedSession | null> {
+  async validate(
+    sessionToken: string,
+    csrfToken: string | null,
+  ): Promise<AuthenticatedSession | null> {
     const record = await this.sessionRepository.findByTokenHash(hashToken(sessionToken));
     if (!record) {
       return null;
@@ -35,7 +38,8 @@ export class SessionService {
     if (!user || user.status !== UserStatus.ACTIVE) {
       return null;
     }
-    const csrfValid = csrfToken !== null && constantTimeEqual(hashToken(csrfToken), record.csrfTokenHash);
+    const csrfValid =
+      csrfToken !== null && constantTimeEqual(hashToken(csrfToken), record.csrfTokenHash);
     await this.touchIfStale(record);
     return { user, sessionId: record.id, csrfValid };
   }

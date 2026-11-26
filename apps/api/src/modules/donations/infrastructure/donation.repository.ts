@@ -1,11 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import {
-  BloodGroup,
-  Donation,
-  DonationScreening,
-  DonationState,
-  Prisma,
-} from '@prisma/client';
+import { BloodGroup, Donation, DonationScreening, DonationState, Prisma } from '@prisma/client';
 import { PrismaService } from '../../../common/database/prisma.service';
 
 export type DonationWithDetails = Donation & {
@@ -38,7 +32,9 @@ export interface CampaignCheckInResult {
 export class DonationRepository {
   constructor(private readonly prisma: PrismaService) {}
 
-  async findActiveFacility(facilityId: string): Promise<{ organizationId: string; status: string } | null> {
+  async findActiveFacility(
+    facilityId: string,
+  ): Promise<{ organizationId: string; status: string } | null> {
     return this.prisma.facility.findUnique({
       where: { id: facilityId },
       select: { organizationId: true, status: true },

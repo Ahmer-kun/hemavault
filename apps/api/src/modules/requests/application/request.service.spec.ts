@@ -1,9 +1,17 @@
-import { describe, expect, it, vi, beforeEach } from 'vitest';
+import { describe, expect, it, vi, beforeEach, Mock } from 'vitest';
 import { BloodRequestStatus, RequestUrgency } from '@prisma/client';
-import { RequestService } from './request.service';
+import { AuditService } from '../../../common/audit/audit.service';
 import type { ActorContext } from '../../rbac/domain/policy';
+import {
+  RequestRepository,
+  RequestStatusPatch,
+  RequestWithDetails,
+} from '../infrastructure/request.repository';
+import { RequestService } from './request.service';
 
-function actor(overrides: Partial<ActorContext> & { facilityId?: string; facilityPerms?: string[] } = {}): ActorContext {
+function actor(
+  overrides: Partial<ActorContext> & { facilityId?: string; facilityPerms?: string[] } = {},
+): ActorContext {
   const { facilityId, facilityPerms, ...rest } = overrides;
   const facilityPermissions = new Map<string, ReadonlySet<string>>();
   if (facilityId && facilityPerms) facilityPermissions.set(facilityId, new Set(facilityPerms));
@@ -56,12 +64,20 @@ function requestRow(status: BloodRequestStatus, facilityId = 'fac-1', orgId = 'o
         componentType: { id: 'ct-1', code: 'WB', name: 'Whole Blood', category: 'WHOLE_BLOOD' },
       },
     ],
-  } as any;
+  } as unknown as RequestWithDetails;
 }
 
 describe('RequestService', () => {
-  let repo: any;
-  let audit: any;
+  let repo: {
+    findActiveFacility: Mock;
+    findById: Mock;
+    list: Mock;
+    createDraft: Mock;
+    updateDraft: Mock;
+    setStatus: Mock;
+    setStatusIfCurrent: Mock;
+  };
+  let audit: { record: Mock<(event: { action: string }) => Promise<void>> };
   let service: RequestService;
   const ctx = { requestId: 'rid', ipAddress: null, userAgent: null };
 
@@ -75,42 +91,69 @@ describe('RequestService', () => {
       setStatus: vi.fn(),
       setStatusIfCurrent: vi.fn(),
     };
-    audit = { record: vi.fn().mockResolvedValue(undefined) };
-    service = new RequestService(repo, audit);
+    audit = {
+      record: vi.fn(async (event: { action: string }): Promise<void> => {
+        void event;
+      }),
+    };
+    service = new RequestService(
+      repo as unknown as RequestRepository,
+      audit as unknown as AuditService,
+    );
   });
 
   it('creates a draft request with audit and quantity validation', async () => {
-    repo.findActiveFacility.mockResolvedValue({ id: 'fac-1', organizationId: 'org-1', status: 'ACTIVE', name: 'F', code: 'F1' });
+    repo.findActiveFacility.mockResolvedValue({
+      id: 'fac-1',
+      organizationId: 'org-1',
+      status: 'ACTIVE',
+      name: 'F',
+      code: 'F1',
+    });
     repo.createDraft.mockImplementation(async () => requestRow(BloodRequestStatus.DRAFT));
-    const a = actor({ facilityId: 'fac-1', facilityPerms: ['request.self.create', 'request.read'] });
+    const a = actor({
+      facilityId: 'fac-1',
+      facilityPerms: ['request.self.create', 'request.read'],
+    });
     const result = await service.create(
       a,
-      { facilityId: 'fac-1', lines: [{ componentTypeId: 'ct-1', quantityRequested: 1 }] } as any,
+      { facilityId: 'fac-1', lines: [{ componentTypeId: 'ct-1', quantityRequested: 1 }] },
       ctx,
     );
     expect(result.status).toBe(BloodRequestStatus.DRAFT);
-    expect(audit.record).toHaveBeenCalledWith(expect.objectContaining({ action: 'request.created' }));
+    expect(audit.record).toHaveBeenCalledWith(
+      expect.objectContaining({ action: 'request.created' }),
+    );
   });
 
   it('records an explicit escalation audit action for emergency creation', async () => {
-    repo.findActiveFacility.mockResolvedValue({ id: 'fac-1', organizationId: 'org-1', status: 'ACTIVE', name: 'F', code: 'F1' });
+    repo.findActiveFacility.mockResolvedValue({
+      id: 'fac-1',
+      organizationId: 'org-1',
+      status: 'ACTIVE',
+      name: 'F',
+      code: 'F1',
+    });
     const emergencyRow = requestRow(BloodRequestStatus.DRAFT);
     emergencyRow.urgency = RequestUrgency.EMERGENCY;
     emergencyRow.emergencyEscalatedAt = new Date();
     repo.createDraft.mockResolvedValue(emergencyRow);
-    const a = actor({ facilityId: 'fac-1', facilityPerms: ['request.self.create', 'request.read'] });
+    const a = actor({
+      facilityId: 'fac-1',
+      facilityPerms: ['request.self.create', 'request.read'],
+    });
     const result = await service.create(
       a,
       {
         facilityId: 'fac-1',
         urgency: RequestUrgency.EMERGENCY,
         lines: [{ componentTypeId: 'ct-1', quantityRequested: 1 }],
-      } as any,
+      },
       ctx,
     );
     expect(result.urgency).toBe(RequestUrgency.EMERGENCY);
     expect(result.emergencyEscalatedAt).toBeTruthy();
-    const actions = audit.record.mock.calls.map(([event]: [{ action: string }]) => event.action);
+    const actions = audit.record.mock.calls.map(([event]) => event.action);
     expect(actions).toContain('request.created');
     expect(actions).toContain('request.emergency_escalated');
     expect(audit.record).toHaveBeenCalledWith(
@@ -126,19 +169,28 @@ describe('RequestService', () => {
   });
 
   it('does not record an escalation audit for normal or urgent requests', async () => {
-    repo.findActiveFacility.mockResolvedValue({ id: 'fac-1', organizationId: 'org-1', status: 'ACTIVE', name: 'F', code: 'F1' });
+    repo.findActiveFacility.mockResolvedValue({
+      id: 'fac-1',
+      organizationId: 'org-1',
+      status: 'ACTIVE',
+      name: 'F',
+      code: 'F1',
+    });
     repo.createDraft.mockResolvedValue(requestRow(BloodRequestStatus.DRAFT));
-    const a = actor({ facilityId: 'fac-1', facilityPerms: ['request.self.create', 'request.read'] });
+    const a = actor({
+      facilityId: 'fac-1',
+      facilityPerms: ['request.self.create', 'request.read'],
+    });
     await service.create(
       a,
       {
         facilityId: 'fac-1',
         urgency: RequestUrgency.URGENT,
         lines: [{ componentTypeId: 'ct-1', quantityRequested: 1 }],
-      } as any,
+      },
       ctx,
     );
-    const actions = audit.record.mock.calls.map(([event]: [{ action: string }]) => event.action);
+    const actions = audit.record.mock.calls.map(([event]) => event.action);
     expect(actions).toContain('request.created');
     expect(actions).not.toContain('request.emergency_escalated');
   });
@@ -165,58 +217,96 @@ describe('RequestService', () => {
       .mockResolvedValueOnce(stillEscalated)
       .mockResolvedValueOnce(downgraded);
 
-    const a = actor({ facilityId: 'fac-1', facilityPerms: ['request.read', 'request.self.create'] });
-    const raised = await service.update(a, 'req-1', { urgency: RequestUrgency.CRITICAL } as any, ctx);
+    const a = actor({
+      facilityId: 'fac-1',
+      facilityPerms: ['request.read', 'request.self.create'],
+    });
+    const raised = await service.update(a, 'req-1', { urgency: RequestUrgency.CRITICAL }, ctx);
     expect(raised.emergencyEscalatedAt).toEqual(escalatedAt);
 
-    const repeated = await service.update(a, 'req-1', { urgency: RequestUrgency.EMERGENCY } as any, ctx);
+    const repeated = await service.update(a, 'req-1', { urgency: RequestUrgency.EMERGENCY }, ctx);
     expect(repeated.emergencyEscalatedAt).toEqual(escalatedAt);
 
-    const lowered = await service.update(a, 'req-1', { urgency: RequestUrgency.URGENT } as any, ctx);
+    const lowered = await service.update(a, 'req-1', { urgency: RequestUrgency.URGENT }, ctx);
     expect(lowered.emergencyEscalatedAt).toBeNull();
 
-    const actions = audit.record.mock.calls.map(([event]: [{ action: string }]) => event.action);
-    expect(actions.filter((action: string) => action === 'request.emergency_escalated')).toHaveLength(1);
-    expect(actions.filter((action: string) => action === 'request.emergency_deescalated')).toHaveLength(1);
+    const actions = audit.record.mock.calls.map(([event]) => event.action);
+    expect(
+      actions.filter((action: string) => action === 'request.emergency_escalated'),
+    ).toHaveLength(1);
+    expect(
+      actions.filter((action: string) => action === 'request.emergency_deescalated'),
+    ).toHaveLength(1);
   });
 
   it('rejects create with invalid quantity', async () => {
-    repo.findActiveFacility.mockResolvedValue({ id: 'fac-1', organizationId: 'org-1', status: 'ACTIVE' });
+    repo.findActiveFacility.mockResolvedValue({
+      id: 'fac-1',
+      organizationId: 'org-1',
+      status: 'ACTIVE',
+    });
     const a = actor({ facilityId: 'fac-1', facilityPerms: ['request.self.create'] });
     await expect(
-      service.create(a, { facilityId: 'fac-1', lines: [{ componentTypeId: 'ct-1', quantityRequested: 0 }] } as any, ctx),
-    ).rejects.toMatchObject({ response: expect.objectContaining({ code: 'REQUEST_LINES_REQUIRED' }) });
+      service.create(
+        a,
+        { facilityId: 'fac-1', lines: [{ componentTypeId: 'ct-1', quantityRequested: 0 }] },
+        ctx,
+      ),
+    ).rejects.toMatchObject({
+      response: expect.objectContaining({ code: 'REQUEST_LINES_REQUIRED' }),
+    });
   });
 
   it('rejects create without permission', async () => {
-    repo.findActiveFacility.mockResolvedValue({ id: 'fac-1', organizationId: 'org-1', status: 'ACTIVE' });
+    repo.findActiveFacility.mockResolvedValue({
+      id: 'fac-1',
+      organizationId: 'org-1',
+      status: 'ACTIVE',
+    });
     const a = actor({ facilityId: 'fac-1', facilityPerms: ['request.read'] });
     await expect(
-      service.create(a, { facilityId: 'fac-1', lines: [{ componentTypeId: 'ct-1', quantityRequested: 1 }] } as any, ctx),
+      service.create(
+        a,
+        { facilityId: 'fac-1', lines: [{ componentTypeId: 'ct-1', quantityRequested: 1 }] },
+        ctx,
+      ),
     ).rejects.toMatchObject({ response: expect.objectContaining({ code: 'FORBIDDEN' }) });
   });
 
   it('masks out-of-scope request as 404', async () => {
     repo.findById.mockResolvedValue(requestRow(BloodRequestStatus.DRAFT, 'fac-other'));
     const a = actor({ facilityId: 'fac-1', facilityPerms: ['request.read'] });
-    await expect(service.get(a, 'req-1')).rejects.toMatchObject({ response: expect.objectContaining({ code: 'REQUEST_NOT_FOUND' }) });
+    await expect(service.get(a, 'req-1')).rejects.toMatchObject({
+      response: expect.objectContaining({ code: 'REQUEST_NOT_FOUND' }),
+    });
   });
 
   it('blocks updates outside DRAFT', async () => {
     repo.findById.mockResolvedValue(requestRow(BloodRequestStatus.SUBMITTED));
-    const a = actor({ facilityId: 'fac-1', facilityPerms: ['request.read', 'request.self.create'] });
-    await expect(service.update(a, 'req-1', { operationalNotes: 'x' } as any, ctx)).rejects.toMatchObject({
+    const a = actor({
+      facilityId: 'fac-1',
+      facilityPerms: ['request.read', 'request.self.create'],
+    });
+    await expect(service.update(a, 'req-1', { operationalNotes: 'x' }, ctx)).rejects.toMatchObject({
       response: expect.objectContaining({ code: 'REQUEST_MUTABLE_FIELDS_LOCKED' }),
     });
   });
 
   it('submits draft and records audit', async () => {
     repo.findById.mockResolvedValue(requestRow(BloodRequestStatus.DRAFT));
-    repo.setStatusIfCurrent.mockImplementation(async (_id: string, _cur: any, data: any) => requestRow(data.status));
-    const a = actor({ facilityId: 'fac-1', facilityPerms: ['request.read', 'request.self.create'] });
+    repo.setStatusIfCurrent.mockImplementation(
+      async (_id: string, _current: BloodRequestStatus, data: RequestStatusPatch) =>
+        requestRow(data.status),
+    );
+    const a = actor({
+      facilityId: 'fac-1',
+      facilityPerms: ['request.read', 'request.self.create'],
+    });
     const result = await service.submit(a, 'req-1', ctx);
     expect(result.status).toBe(BloodRequestStatus.SUBMITTED);
-    expect(audit.record).toHaveBeenCalledWith(expect.objectContaining({ action: 'request.submitted' }));
+    expect(audit.record).toHaveBeenCalledWith(
+      expect.objectContaining({ action: 'request.submitted' }),
+    );
   });
 
   it('approves submitted request via valid compound transition', async () => {
@@ -229,7 +319,9 @@ describe('RequestService', () => {
     const a = actor({ facilityId: 'fac-1', facilityPerms: ['request.read', 'request.approve'] });
     const result = await service.approve(a, 'req-1', ctx);
     expect(result.status).toBe(BloodRequestStatus.APPROVED);
-    expect(audit.record).toHaveBeenCalledWith(expect.objectContaining({ action: 'request.approved' }));
+    expect(audit.record).toHaveBeenCalledWith(
+      expect.objectContaining({ action: 'request.approved' }),
+    );
   });
 
   it('rejects invalid transition (draft -> approve path misuse)', async () => {
@@ -243,7 +335,7 @@ describe('RequestService', () => {
   it('requires reason for rejection', async () => {
     repo.findById.mockResolvedValue(requestRow(BloodRequestStatus.UNDER_REVIEW));
     const a = actor({ facilityId: 'fac-1', facilityPerms: ['request.read', 'request.reject'] });
-    await expect(service.reject(a, 'req-1', { reason: '  ' } as any, ctx)).rejects.toMatchObject({
+    await expect(service.reject(a, 'req-1', { reason: '  ' }, ctx)).rejects.toMatchObject({
       response: expect.objectContaining({ code: 'REQUEST_REJECT_REASON_REQUIRED' }),
     });
   });
@@ -251,7 +343,7 @@ describe('RequestService', () => {
   it('rejects terminal-state cancel', async () => {
     repo.findById.mockResolvedValue(requestRow(BloodRequestStatus.REJECTED));
     const a = actor({ facilityId: 'fac-1', facilityPerms: ['request.read', 'request.cancel'] });
-    await expect(service.cancel(a, 'req-1', {} as any, ctx)).rejects.toMatchObject({
+    await expect(service.cancel(a, 'req-1', {}, ctx)).rejects.toMatchObject({
       response: expect.objectContaining({ code: 'REQUEST_TERMINAL_STATE' }),
     });
   });
@@ -259,7 +351,10 @@ describe('RequestService', () => {
   it('detects concurrent transition conflict (conditional update miss)', async () => {
     repo.findById.mockResolvedValue(requestRow(BloodRequestStatus.DRAFT));
     repo.setStatusIfCurrent.mockResolvedValue(null);
-    const a = actor({ facilityId: 'fac-1', facilityPerms: ['request.read', 'request.self.create'] });
+    const a = actor({
+      facilityId: 'fac-1',
+      facilityPerms: ['request.read', 'request.self.create'],
+    });
     await expect(service.submit(a, 'req-1', ctx)).rejects.toMatchObject({
       response: expect.objectContaining({ code: 'INVALID_REQUEST_TRANSITION' }),
     });

@@ -15,10 +15,7 @@ import { HttpStatus } from '@nestjs/common';
 import { CsrfGuard } from '../../auth/presentation/csrf.guard';
 import type { AuthenticatedRequest } from '../../auth/presentation/authenticated-request';
 import type { ActorContext } from '../../rbac/domain/policy';
-import {
-  RequireAnywhere,
-  CurrentActor,
-} from '../../rbac/presentation/permissions.decorators';
+import { RequireAnywhere, CurrentActor } from '../../rbac/presentation/permissions.decorators';
 import {
   DonationPageResult,
   DonationService,
@@ -85,7 +82,12 @@ export class DonationController {
     @Query() query: ListDonationsQueryDto,
     @Req() req: AuthenticatedRequest,
   ): Promise<Envelope<DonationPageResult>> {
-    const data = await this.donationService.list(actor, query.state ?? null, query.limit, query.offset);
+    const data = await this.donationService.list(
+      actor,
+      query.state ?? null,
+      query.limit,
+      query.offset,
+    );
     return { data, meta: { requestId: req.requestId } };
   }
 
@@ -143,7 +145,9 @@ export class DonationController {
   @UseGuards(CsrfGuard)
   @HttpCode(200)
   @ApiBearerAuth()
-  @ApiOperation({ summary: 'Open screening (COLLECTED) or record a PASS decision (SCREENING) (staff).' })
+  @ApiOperation({
+    summary: 'Open screening (COLLECTED) or record a PASS decision (SCREENING) (staff).',
+  })
   async screen(
     @CurrentActor() actor: ActorContext,
     @Param('donationId') donationId: string,

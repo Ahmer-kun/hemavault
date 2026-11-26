@@ -280,7 +280,7 @@ Every workflow with consequential transitions has explicit allowed transitions a
 
 **Consequences:** Central revocation, rotation on re-auth, and a strong per-session CSRF token.
 
-**Verification:** e2e asserts cookie flags, 401 without session, 403 without  CSRF header, rotation invalidates the old cookie, and reset revokes sessions.
+**Verification:** e2e asserts cookie flags, 401 without session, 403 without CSRF header, rotation invalidates the old cookie, and reset revokes sessions.
 
 ## ADR-027 — Per-account-and-IP auth rate limiting plus failing-login lockout
 
@@ -418,7 +418,7 @@ Every workflow with consequential transitions has explicit allowed transitions a
 
 **Alternatives considered:** Seeding a default super-admin account (credential/email risk at deploy time); allowing removal to lock the platform.
 
-**Consequences:** Initial activation requires an operator action; the invariant prevents irreversible lockout. (Elevation for a *non-active* account is disallowed because only ACTIVE users sign in, so the first assignment targets an ACTIVE verified user.)
+**Consequences:** Initial activation requires an operator action; the invariant prevents irreversible lockout. (Elevation for a _non-active_ account is disallowed because only ACTIVE users sign in, so the first assignment targets an ACTIVE verified user.)
 
 **Verification:** e2e assigns the first super admin via direct DB row (simulating the out-of-band bootstrap), then exercises role management over the API; last-super-admin removal returns 409 `LAST_SUPER_ADMIN`.
 
@@ -452,7 +452,6 @@ Every workflow with consequential transitions has explicit allowed transitions a
 
 **Verification:**
 
-
 ## ADR-038 — Phase 5 reservation lifecycle: explicit `CONFIRMED` semantics (request-scoped flow)
 
 **Status:** Accepted (Phase 5 Step 1 alignment)
@@ -460,6 +459,7 @@ Every workflow with consequential transitions has explicit allowed transitions a
 **Context:** `docs/STATE_MACHINES.md` defines reservation states `ACTIVE -> CONFIRMED -> CONVERTED_TO_ISSUANCE / RELEASED / CANCELLED / EXPIRED`, while the Phase 4 Prisma schema implemented `ReservationStatus` without `CONFIRMED`. `docs/API_CONTRACT.md` exposes request-scoped reservation creation and `POST /api/v1/reservations/:reservationId/confirm`. Phase 5 requires explicit lifecycle semantics and request-scoped reservation commands.
 
 **Decision:**
+
 - Add `CONFIRMED` to `ReservationStatus` (`ACTIVE, CONFIRMED, CONVERTED_TO_ISSUANCE, RELEASED, CANCELLED, EXPIRED`).
 - Define transitions (enforced by pure domain validators in implementation): `ACTIVE -> CONFIRMED | RELEASED | CANCELLED | EXPIRED`; `CONFIRMED -> CONVERTED_TO_ISSUANCE | RELEASED | CANCELLED | EXPIRED`; terminal states are not reopened.
 - `confirm` is an authorized, auditable staff action that records an explicit operational confirmation/review checkpoint before issuance conversion; it **does not** create clinical approval and **does not** bypass compatibility/quarantine/expiry/facility/authorization checks (ADR-018/021).
@@ -479,6 +479,7 @@ Every workflow with consequential transitions has explicit allowed transitions a
 **Context:** Phase 5 requires hospital/facility requests, lifecycle, urgency, matching, partial fulfillment, reservations tied to requests, and auditable issuance. No request/issuance models existed.
 
 **Decision:**
+
 - Add `BloodRequest` + `BloodRequestLine` (R5-13: lines even for single-type requests), `RequestUrgency`, and `BloodRequestStatus` aligned to `STATE_MACHINES.md` (terminal/reopen rules enforced in domain validators).
 - Add `Issuance` + `IssuanceItem` linked to facility, optional request/reservation, issuing user, and concrete `BloodComponentUnit` items. `IssuanceItem` may reference `ReservationItem` for traceability.
 - Store fulfillment counters on lines (`quantityReserved`/`quantityIssued`) as transactionally maintained denormalized fields; authoritative fulfillment transitions still require domain validation and consistency checks.
@@ -498,6 +499,7 @@ Every workflow with consequential transitions has explicit allowed transitions a
 **Context:** Matching requires configurable compatibility/reference rules, but ADR-018 and `MEDICAL_POLICY_BOUNDARY.md` prohibit inventing clinical compatibility values or treating software output as autonomous clinical approval.
 
 **Decision:**
+
 - Add `CompatibilityRuleSet` (versioned container, status, provenance/approval metadata, `isNonClinicalFixture`) and `CompatibilityRule` (component/category/type + recipient/donor blood group compatibility rows with priority/notes).
 - Matching engine (later steps) must be version-aware and record `ruleSetVersion` in match/reservation/issuance metadata/audit as applicable.
 - **No clinical compatibility values are invented or seeded as approved data.** Any development/test fixtures must be explicitly marked non-clinical (`isNonClinicalFixture=true`) and documented as unsuitable for production clinical use.
@@ -530,6 +532,7 @@ Every workflow with consequential transitions has explicit allowed transitions a
 **Context:** Step 3 implements request-to-inventory matching and `GET /api/v1/requests/:requestId/matches`. ADR-018/ADR-040 prohibit invented clinical compatibility values and require approved, versioned reference data with human review. No approved clinical dataset is available.
 
 **Decision:**
+
 - Matching resolves exactly one active compatibility rule set within its effective window and returns `409 MATCHING_POLICY_UNAVAILABLE` (explicit, structured, with `reason`) when policy is missing, inactive, ambiguous, unapproved, or outside the effective window.
 - Production matching remains disabled until an authoritative, human-reviewed compatibility dataset is approved and loaded. The engine is data-driven and never invents clinical values.
 - Non-clinical fixture rule sets (`isNonClinicalFixture=true`) are permitted **only** during automated test execution (`NODE_ENV=test`) against isolated test databases. The policy selector never treats fixtures as production-eligible, and fixtures are never seeded to production.
@@ -548,6 +551,7 @@ Every workflow with consequential transitions has explicit allowed transitions a
 **Context:** Issuance consumes reserved units and drives request fulfillment. Operators need a review step before inventory leaves the available pool, and the unit state machine only allows `RESERVED → ISSUED → USED|CLOSED` (ADR-041), with no path from `ISSUED` back to `AVAILABLE`.
 
 **Decision:**
+
 - Issuance is two-phase. `POST /api/v1/requests/:requestId/issuances` creates a staged `CREATED` issuance referencing active reservation items and performs **no** unit-state, counter, or ledger mutation. `POST /api/v1/issuances/:issuanceId/confirm` is the only transition that records `ISSUED` movements, updates line counters, deactivates reservation items, and recomputes request fulfillment status.
 - Confirmation is transactional and revalidates all eligibility (state, facility, compatibility, expiry, quarantine, recall, discard) under row locks immediately before committing.
 - Cancellation is valid only while the issuance is `CREATED`. A `CONFIRMED` issuance cannot be cancelled or reversed, because issued units cannot return to `AVAILABLE`. Any post-issuance correction is a separate clinical/disposal workflow that is explicitly out of scope here.
@@ -566,6 +570,7 @@ Every workflow with consequential transitions has explicit allowed transitions a
 **Context:** Reservation and issuance are retry-prone multi-write commands (mobile/network retries, operator double-submit). The existing `Reservation` model carried a facility-scoped idempotency convention, but `Issuance` had no durable idempotency anchor, risking duplicate fulfillment.
 
 **Decision:**
+
 - Both reservation and issuance commands accept an optional `idempotencyKey`, unique per facility: `Reservation` already enforces this, and a forward-only migration `20261110120000_phase5_step5_issuance_idempotency` adds nullable `Issuance.idempotencyKey` with `@@unique([facilityId, idempotencyKey])`.
 - A retry with the same `(facilityId, idempotencyKey)` returns the original record instead of creating a duplicate or re-executing side effects. Null keys remain distinct under PostgreSQL unique-index semantics, so the constraint is opt-in.
 - Reusing a key for a materially different command is rejected with `IDEMPOTENCY_KEY_CONFLICT` rather than silently returning an unrelated record.
@@ -583,6 +588,7 @@ Every workflow with consequential transitions has explicit allowed transitions a
 **Context:** Emergency/critical requests must surface first operationally and be auditable, but ADR-018/ADR-021 prohibit priority from bypassing safety, compatibility, authorization, or inventory controls. Notification delivery does not yet exist (Phase 6).
 
 **Decision:**
+
 - The operational request queue orders by `urgency DESC` (so CRITICAL/EMERGENCY precede URGENT/NORMAL), then `requiredByAt ASC NULLS LAST`, then `createdAt ASC` (stable age tie-break).
 - Creating or updating a request to `EMERGENCY`/`CRITICAL` sets `emergencyEscalatedAt` and emits `request.emergency_escalated` with metadata `alertRequired: true` and `notificationDelivery: 'DEFERRED_PHASE_6'`. Repeated emergency updates preserve the first escalation timestamp and do not emit duplicate escalation audits. A downgrade clears the timestamp and emits `request.emergency_deescalated`.
 - Urgency is metadata/ordering only. It never bypasses compatibility matching, authorization, facility scope, expiry, quarantine, recall, discard, reservation locking, or issuance validation.
@@ -600,6 +606,7 @@ Every workflow with consequential transitions has explicit allowed transitions a
 **Context:** Step 8 allows a minimal operator UI **or** a bounded deferral. `apps/web` currently contains only a health-status shell (`App.tsx`, `SystemStatus`, health API helper, TanStack Query provider, styles, test setup). It has no auth/session/cookie handling, CSRF client, routing/navigation, API client for Phase 5 resources, or accessible operator components.
 
 **Decision:**
+
 - Phase 5 frontend work is explicitly deferred to Phase 8. Implementing requests/reservations/issuance UI now would require net-new auth/session/CSRF/routing infrastructure and would pre-empt the Phase 8 design-system and accessibility work.
 - Phase 5 acceptance evidence is the backend/API surface: authorization enforced server-side, validation, structured errors, audit, immutable movements, and automated tests on isolated PostgreSQL.
 - No frontend completion is claimed for Phase 5. The API contract is stable and documented (`docs/API_CONTRACT.md`) so Phase 8 can build on it without backend churn.
@@ -617,6 +624,7 @@ Every workflow with consequential transitions has explicit allowed transitions a
 **Context:** The platform models organizations containing facilities. Transferring blood units between unrelated organizations would require cross-tenant data sharing, consent, and legal agreements that are outside this phase and the current threat model. Unit ownership and facility isolation are enforced throughout inventory, requests, and issuance.
 
 **Decision:**
+
 - A transfer source and destination must be two different facilities with `status = ACTIVE` that belong to the same organization. Same-facility and cross-organization requests are rejected with explicit `400` errors (`TRANSFER_SAME_FACILITY`, `TRANSFER_ORGANIZATION_MISMATCH`).
 - Authorization remains facility-scoped: creating/approving/packing/dispatching/cancelling requires the relevant `transfer.*` permission at the source; receipt requires `transfer.receive` at the destination.
 - Cross-organization transfers are not implemented as a hidden bypass; supporting them later requires a separate, explicitly authorized inter-tenant workflow.
@@ -634,6 +642,7 @@ Every workflow with consequential transitions has explicit allowed transitions a
 **Context:** Blood units are discrete, auditable inventory. A transfer can take hours or days between request and dispatch. Without a claim, the same unit could be reserved, issued, or promised to another transfer while a transfer is pending. Conversely, a claim must not become a hidden permanent removal if the transfer is rejected or cancelled.
 
 **Decision:**
+
 - Creating a transfer atomically moves each selected unit `AVAILABLE → TRANSFER_PENDING`, creates one active `TransferItem`, and writes a `STATE_CHANGE` movement. A partial unique index on `TransferItem(unitId) WHERE isActive = true` (plus deterministic `FOR UPDATE` locking and claim checks) makes double claims impossible.
 - `REQUESTED/APPROVED/PACKED → CANCELLED` and `REQUESTED → REJECTED` return units `TRANSFER_PENDING → AVAILABLE`, deactivate the claim, and write movements/audit. Cancellation after dispatch is rejected; there is no silent reversal of dispatched units.
 - Dispatch is a single command that advances `PACKED → DISPATCHED → IN_TRANSIT` atomically because the contract exposes no separate in-transit command. It revalidates state, facility, and expiry so a unit that expired while held is never dispatched.
@@ -653,6 +662,7 @@ Every workflow with consequential transitions has explicit allowed transitions a
 **Context:** Operational events must reach staff reliably without adding Redis, queues, a paid provider, or a second service. The modular monolith must remain correct when real-time delivery is unavailable, and safety alerts must not be silently muted.
 
 **Decision:**
+
 - Notifications are durable rows (`Notification`) plus per-channel delivery accounting (`NotificationDelivery`) and per-user/type/channel preferences. `(userId, dedupeKey)` makes fan-out idempotent and retry-safe.
 - Recipients are resolved from explicit users plus active facility members whose role grants the relevant permission. Only active users receive notifications.
 - `EMERGENCY_REQUEST` is `CRITICAL` and bypasses user preferences. Lower priorities honour `IN_APP` suppression. External `EMAIL`/`SMS` rows are recorded as `SKIPPED / PROVIDER_NOT_CONFIGURED`; no external delivery is claimed until a real provider is configured and verified.
@@ -675,6 +685,7 @@ Every workflow with consequential transitions has explicit allowed transitions a
 **Context:** Phase 7 must expose operational analytics and five CSV exports without introducing analytics-specific tables, duplicating ledger state, leaking cross-tenant data, or exporting donor/patient identifiers. The existing catalogue already contained `report.read` and `report.export`, and the platform already has facility-scoped RBAC, structured errors, an audit chain, and immutable inventory data.
 
 **Decision:**
+
 - Reporting is a dedicated `reporting` module of read-only aggregate queries over existing models. No `AnalyticsEvent`, `MetricSnapshot`, `ReportConfiguration`, cache table, or migration is introduced. Metrics are computed on demand so they always reflect the operational ledger.
 - **Permissions:** analytics require `report.read`; exports require `report.export`. These existing catalogue permissions are reused rather than adding per-dataset permissions, because dataset-level separation would multiply catalogue and role maintenance without a demonstrated requirement. `LAB_STAFF`, `HOSPITAL_STAFF`, and `DONOR` intentionally do not receive report permissions.
 - **Scope:** `ReportingScopeService` derives facility scope from the actor's permission grants, not from role names. A global grant widens scope to every facility; otherwise only facilities where the actor holds the permission are in scope. A requested `facilityId` outside scope is masked as `404 REPORT_SCOPE_NOT_FOUND` so existence cannot be probed across tenants. Missing permission is `403`; no session is `401`.
@@ -691,3 +702,268 @@ Every workflow with consequential transitions has explicit allowed transitions a
 **Consequences:** Reporting remains consistent with the operational ledger and the existing RBAC/audit model. Facility-scoped users see only their data and cannot probe other tenants. Large exports fail loudly and can be narrowed by date or facility. Dataset-level permission granularity is not available; adding it later requires a catalogue migration and role review. The module is API-only until Phase 8 provides operator UI.
 
 **Verification:** reporting unit 42/42 across 8 files; `apps/api/test/analytics-reporting.e2e-spec.ts` 24/24 covering 401/403, facility/organization isolation, global auditor scope, exact aggregates, inclusive UTC day filtering, invalid/reversed/oversized/empty ranges, expiring pagination bounds, read-only row-count equality, all five CSV contracts (headers, CRLF, quoting, formula injection, PII absence), empty datasets, audit events, and row counts. Full regression on isolated PostgreSQL (`localhost:5433/hemavault_test`, container `hemavault-test-db`, postgres:16): unit 36 files / 251 tests, e2e 13 files / 192 tests, 0 failed. `prisma validate` valid, 9 migrations up to date, API typecheck/build clean, web build clean, targeted ESLint/Prettier clean. Full-repo lint/format retain pre-existing Phase 0–6 baseline failures outside Phase 7.
+
+## ADR-051 — Browser session transport uses an HTTP-only session cookie plus a readable CSRF transport cookie
+
+**Status:** Accepted (Phase 8 implementation)
+
+**Context:** The Phase 0–7 API already uses secure, HTTP-only, SameSite session cookies and validates a per-session CSRF hash on every state-changing request. The Phase 8 SPA must restore the session after a full page reload and send the CSRF header, but browser JavaScript cannot read an HTTP-only cookie. EventSource/SSE also cannot set custom headers. Storing auth or CSRF material in `localStorage`/`sessionStorage` would contradict the security guardrails.
+
+**Decision:**
+
+- The existing session cookie remains HTTP-only and is never exposed to JavaScript.
+- On login, the API additionally sets `blood_ops_csrf` as a readable, SameSite=Lax, path-root cookie with the same lifetime as the session. It contains only the CSRF transport token, not an authentication token or password-derived material. Email verification does not create a session or CSRF cookie.
+- The SPA reads `blood_ops_csrf` on bootstrap, sends it as `X-CSRF-Token` for mutating requests, and refreshes it from each new login response. Logout and logout-all clear both cookies.
+- `CsrfGuard` continues to validate the submitted header against the hash stored on the server session. The readable cookie is transport only; possession alone grants no access.
+- The SSE stream authenticates with the HTTP-only session cookie and sends no custom header, as before.
+
+**Alternatives considered:** persisting tokens in browser storage (forbidden by guardrails); making the session cookie readable (would expose the primary credential to any XSS); disabling CSRF for SSE or all GETs (unnecessary and weaker); adding a token endpoint (extra surface without changing the underlying browser constraint).
+
+**Consequences:** Page reloads can restore CSRF transport without weakening session confidentiality. A successful XSS could read the CSRF cookie, but still cannot read the session cookie and cannot forge the server-side session hash without an existing authenticated context. Cookie options remain centrally configurable for HTTPS deployments.
+
+**Verification:** API auth E2E asserts the readable cookie is set and cleared; web API-client and auth tests assert no storage writes and correct header attachment. See `PHASE_8_COMPLETION_REPORT.md`.
+
+## ADR-052 — Frontend permission checks are affordance-only; authoritative authorization stays server-side
+
+**Status:** Accepted (Phase 8 implementation)
+
+**Context:** The web client receives profile, role, membership, and effective-permission lists in `GET /api/v1/users/me`. It needs to hide unavailable navigation and actions, but UI conditionals must never become the enforcement boundary. Clinical compatibility, deferral, shelf-life, and transfusion policy are not implemented in the frontend.
+
+**Decision:**
+
+- Route guards and the `Can`/`RequirePermission` components use the `/users/me` permission and role lists only to decide what to render and whether to navigate. Every protected route additionally calls real APIs that enforce the same permissions server-side.
+- Disabled or hidden buttons are not treated as authorization. Users who navigate directly to a guarded URL still receive the server's 401/403/404 response, rendered as an accessible error state.
+- The UI displays compatibility matches, inventory expiry classifications, and state-transition affordances returned by the API. It contains no blood-group matching rules, eligibility rules, deferral inference, or policy calculations of its own.
+- State transitions offered by detail pages are mapped to explicit API operations; the backend state machines remain the only validators.
+
+**Alternatives considered:** duplicating the RBAC matrix in route metadata as an enforcement layer (drift risk and not authoritative); embedding compatibility tables in the browser (clinical safety and maintainability risk); rendering all actions and relying only on API errors (poor operator experience).
+
+**Consequences:** The UI can be permission-aware without becoming a policy authority. If backend permissions change, stale frontend affordances produce a handled error rather than a security bypass.
+
+**Verification:** Router/auth smoke, permission, workflow, and axe tests exercise guards and affordances; API E2E continues to enforce authorization and facility scope. See `PHASE_8_COMPLETION_REPORT.md`.
+
+## ADR-053 — Inventory reads are facility-scoped and component-type reference data is intentionally wider than inventory stock
+
+**Status:** Accepted (Phase 8 implementation)
+
+**Context:** Phase 8 request and transfer forms need component-type UUIDs before a request exists. The existing `GET /inventory/component-types` required `inventory.read`, which request creators do not necessarily hold. Separately, a caller with `inventory.read` at one facility could previously pass another facility's ID to inventory list/summary/expiry endpoints and enlarge the visible scope.
+
+**Decision:**
+
+- A pure `inventoryReadScope(actor)` helper returns `null` for a global `inventory.read` grant and otherwise the exact set of facility IDs where the actor holds `inventory.read`. `GET /inventory/units`, `/inventory/summary`, and `/inventory/expiring` pass that scope into their queries, so unscoped requests can never exceed the actor's grants.
+- A requested `facilityId` is allowed only with global `inventory.read` or `inventory.read` at that facility; otherwise the endpoint masks the result as `INVENTORY_UNIT_NOT_FOUND` (404). Unit detail and movement reads likewise check the unit's owning facility.
+- `GET /inventory/component-types` is widened to `RequireAnywhere(['inventory.read', 'request.self.create', 'request.read'], true)`. This exposes only non-sensitive reference metadata (type/category UUIDs and labels) and explicitly grants no unit, stock, location, or movement access.
+- Recipient and storage-location endpoints retain their narrower permissions.
+
+**Alternatives considered:** requiring `inventory.read` for every request creator (would over-grant stock visibility); hardcoding component-type IDs in the frontend (would duplicate authoritative reference data); trusting a caller-supplied facility filter without an independent scope (cross-tenant leak); silently broadening all inventory reads (unacceptable).
+
+**Consequences:** Request creation works for authorized requesters without revealing inventory. Facility-scoped inventory staff see only their own facilities. The reference-data widening is a deliberate permission decision and is covered by a regression test; any future component-type fields must be reviewed for sensitivity before exposure.
+
+**Verification:** `inventory-scope.spec.ts`, HTTP scope regression in `donor-donation.e2e-spec.ts`, and full API authorization suite. See `PHASE_8_COMPLETION_REPORT.md`.
+
+## ADR-054 — Campaign visibility follows existing campaign permissions; donor self-service remains explicitly separate
+
+**Status:** Accepted (Phase 8 implementation)
+
+**Context:** The campaigns UI serves both staff managing drives and donors booking appointments. The API already distinguishes `campaign.read`/`campaign.manage_registrations` from self-registration. A frontend addition needed a deterministic way to show the donor's current registration after reload without exposing the staff registration list.
+
+**Decision:**
+
+- Actors with `campaign.read` see scoped or all campaigns according to their facility permissions. Actors without it see only `PUBLISHED` campaigns.
+- `GET /campaigns/:campaignId/registrations` remains restricted to `campaign.manage_registrations`.
+- The new `GET /campaigns/:campaignId/registrations/me` returns the caller's own `RegistrationView` or `null`, requires authentication only, and is the only registration lookup exposed to donors.
+- Donor self-registration and cancellation remain explicit API calls; the UI does not infer eligibility, deferral status, or appointment rules.
+
+**Alternatives considered:** reusing the staff list endpoint for donors (would require over-broad permission); storing registration state in the client (stale and unreliable after reload); hiding unpublished campaigns only in the UI (server already enforces visibility, so this would be redundant).
+
+**Consequences:** Staff and donor views share pages but not data authority. Donors can accurately see and cancel their own booking without gaining staff visibility.
+
+**Verification:** Campaign `registrations/me` own/null/401 E2E regression tests and campaign UI workflow coverage. See `PHASE_8_COMPLETION_REPORT.md`.
+
+## ADR-055 — Phase 8 review hardening closes the Phase 8-introduced authorization and redirect defects
+
+**Status:** Accepted (Phase 8 verification)
+
+**Context:** Independent security and QA reviews of the uncommitted Phase 8 work found defects introduced or exposed by the new integration: inventory detail/movement/mutation routes authorized with bare facility membership, an open-redirect path in the `from` query parameter, a campaign existence oracle through `registrations/me`, non-atomic password-reset token consumption, reset/verification token values in development-provider logs, and an insecure production cookie default. These defects contradict the target-facility authorization model, the safe-redirect requirement, and the "no tokens in logs" guardrail.
+
+**Decision:**
+
+- Every inventory read and mutation route now requires the exact route permission globally or at the target unit's facility via `canAtFacility()`. Facility membership is never treated as authorization. Resource existence remains masked as `404 INVENTORY_UNIT_NOT_FOUND` outside scope.
+- `isSafeInternalPath()` parses the candidate with `URL`, rejects protocol-relative, backslash, control-character, encoded-separator, absolute-URL, and non-HTTP(S) values before navigation.
+- `GET /campaigns/:campaignId/registrations/me` first applies the same campaign visibility rule as `getCampaign()`, so invisible campaigns remain indistinguishable from missing ones.
+- Password reset now consumes an unused, unexpired token with a conditional `updateMany` and applies the password change plus session revocation in one transaction. A concurrent replay receives the generic invalid-token error.
+- The development email provider no longer logs raw token values; the in-memory outbox used by tests is unchanged. Production configuration fails closed unless `COOKIE_SECURE=true` when `NODE_ENV=production`. `POST /auth/reset-password` has an explicit abuse rate limit.
+
+**Alternatives considered:** trusting facility membership (the defect that allowed cross-facility reads and mutations); simple `startsWith('/')` redirect validation (bypassed by browser backslash normalisation); non-conditional token consumption (concurrent replay); logging token values for debugging (forbidden by the threat model); allowing insecure cookies in production for deployment convenience (unacceptable fail-open default).
+
+**Consequences:** Cross-facility inventory access and unsafe redirects are blocked at the authoritative boundary. Production startup now requires an explicit secure-cookie posture. The in-memory email outbox remains a test/dev facility only; production still needs a real provider before deployment (pre-existing ADR-019 decision).
+
+**Verification:** `inventory-scope.spec.ts`, the mixed-facility HTTP regression in `donor-donation.e2e-spec.ts`, `utils.test.ts` redirect cases, campaign visibility E2E, reset replay unit coverage, log-redaction unit coverage, and `env.schema.spec.ts` fail-closed cases. Full evidence is recorded in `PHASE_8_COMPLETION_REPORT.md`.
+
+## ADR-056 — Playwright fixtures are isolated, non-clinical, and self-cleaning
+
+**Status:** Accepted (Phase 8 verification)
+
+**Context:** The browser suite needs a deterministic compatibility rule to exercise request reservation, but an active non-clinical rule set or leftover super-admin roles in the shared isolated PostgreSQL database would contaminate the backend suites that run afterwards. The login endpoint is already rate-limited per IP and email, so a long sequential suite can exhaust the limit for a single fixture identity.
+
+**Decision:**
+
+- Playwright setup and teardown both require `TEST_DATABASE_URL=postgresql://...@localhost:5433/hemavault_test`; no other database can be targeted.
+- Fixtures use fixed UUIDs and a rule set explicitly named and flagged as a NON-CLINICAL BROWSER TEST FIXTURE. Setup fails closed if another `ACTIVE` compatibility rule set exists instead of silently retiring it.
+- Teardown deletes the non-clinical rule set and its rules, and removes only the `PLATFORM_SUPER_ADMIN` assignments belonging to the browser suite's deterministic admin users. Other deterministic fixture rows may remain in the isolated database and are reset/upserted on the next run.
+- The suite uses three deterministic super-admin identities so normal per-email login throttling is respected; production throttle limits are not disabled or modified for tests.
+
+**Alternatives considered:** reusing a production policy dataset (would violate the medical-safety boundary); leaving the active fixture behind (made matching ambiguous and failed 28 backend tests); disabling throttling globally (would weaken an abuse control); deleting all deterministic facilities/users in teardown (blocked by restrictive foreign keys and unnecessary for backend isolation).
+
+**Consequences:** The browser suite must run sequentially with the API suite in this environment, but it no longer leaks an active policy or elevated global roles. The remaining fixture rows are inert because their privileged grants are removed at teardown.
+
+**Verification:** Final isolated-stack run executed 23/23 Playwright tests with zero failures/skips/retries, followed by 13 files/207 API E2E tests; teardown invariants remain fail-closed for active rule sets and browser-suite super-admin assignments. Earlier 17/17 results were pre-remediation and are not final evidence.
+
+## ADR-057 — Phase 8 closes as qualified completion with explicitly deferred high findings
+
+**Status:** Superseded by the final finding-closure evidence and ADR-059/ADR-060 (retained as the historical qualified-closure decision)
+
+**Context:** Final QA found three high-severity gaps: the browser suite covers segmented paths rather than the full terminal journeys in `docs/TESTING_STRATEGY.md`; the product requirement for issuance handoff/receipt confirmation has no API, contract, or UI implementation; and `npm audit --omit=dev` reports eight high advisories without an enforced CI gate. Earlier baseline security and operational limitations also remain open. All Phase 8 plan deliverables and executed verification gates pass, so re-opening broad implementation work would mix a new contract/state-machine change and dependency-upgrade cycle into a UX phase.
+
+**Decision:** Close Phase 8 with the exact verdict `PHASE 8 — COMPLETE WITH FINDINGS`. Do not add an issuance receipt endpoint, schema change, or UI step in this phase; do not apply unreviewed dependency upgrades; do not relabel segmented Playwright coverage as full critical-flow coverage. Record each gap with severity, owner category, and handoff disposition in `PHASE_8_CLOSURE_REPORT.md`.
+
+**Alternatives considered:** declaring `COMPLETE AND VERIFIED` (contradicted by unresolved high findings); declaring `INCOMPLETE` (would ignore that all Phase 8 deliverables and executed gates pass); implementing issuance receipt and dependency upgrades immediately (would require separate ADRs, API contract changes, and full regression cycles beyond this phase).
+
+**Consequences:** The repository is ready for review and final commit/push with an explicit, evidence-based qualification. Production release is gated on the deferred items: full critical-flow E2E coverage, issuance receipt design/implementation, dependency remediation or documented per-advisory acceptance, and the remaining baseline limitations.
+
+**Verification:** `PHASE_8_COMPLETION_REPORT.md` and `PHASE_8_CLOSURE_REPORT.md` with executed commands, exact counts, and the independent QA disposition.
+
+**Supersession:** The three high findings were subsequently closed: terminal journeys are executed by the Playwright suite, issuance receipt is implemented under ADR-059, and production dependencies are remediated with an enforced gate under ADR-060. The earlier qualified verdict is retained only as history; `PHASE_8_CLOSURE_REPORT.md` contains the final evidence-based verdict.
+
+## ADR-058 — Global role grants require actor permission authority
+
+**Status:** Accepted (Phase 8 security fix)
+
+**Context:** Final security review found that `user.manage_roles` allowed a `PLATFORM_ADMIN` to assign or remove `PLATFORM_SUPER_ADMIN`, because role assignment only checked that the target role was global. That is a privilege-escalation and privilege-removal path inconsistent with the allowlisted permission model.
+
+**Decision:** A platform actor may grant or revoke only global roles whose complete permission set is already present in the actor's global permissions. The pure `canManageGlobalRole()` catalogue function enforces this; assignment and removal both reject insufficient authority with `403 ROLE_AUTHORITY_INSUFFICIENT`. Super admins retain full management authority, and the last-super-admin removal guard remains unchanged.
+
+**Alternatives considered:** trusting `user.manage_roles` alone (the defect); hardcoding a denylist of role codes (brittle and incomplete); adding step-up authentication (stronger but out of scope for this fix and still requires the authority check).
+
+**Consequences:** Least-privilege role management is enforced at the authoritative boundary. `PLATFORM_ADMIN` can still manage roles whose permissions it already holds, such as `AUDITOR`, but cannot grant or revoke super-admin authority.
+
+**Verification:** `permission-catalogue.spec.ts` pure-rule tests and `rbac.e2e-spec.ts` HTTP regressions for self-promotion, other-user promotion, and super-admin role removal by a `PLATFORM_ADMIN`; final API unit suite 38 files/264 tests and API E2E suite 13 files/207 tests. This decision remains in force.
+
+## ADR-059 — Issuance receipt is a destination acknowledgement separate from transfer receipt
+
+**Status:** Accepted (Phase 8 finding closure)
+
+**Context:** The product requirement calls for destination/pickup reference, timestamp, status, and
+handoff/receipt confirmation where applicable. The previous API stopped at `confirm`/`cancel`, leaving
+confirmed units with no authoritative destination acknowledgement. Transfers already have a
+`RECEIVED` state and a `transfer.receive` command, but reusing it for issuances would conflate two
+different operational lifecycles and could let an issued unit masquerade as an in-transit transfer.
+
+**Decision:** Add `POST /api/v1/issuances/:issuanceId/receive`. Issuance status advances
+`CONFIRMED → RECEIVED_BY_DESTINATION`; each unit advances `ISSUED → RECEIVED_BY_DESTINATION` with an
+`ISSUANCE_RECEIVED` movement and a facility reassignment to the destination. The command requires
+`issuance.receive` at the issuance's internal destination facility (or globally) plus CSRF; source
+staff authority (`inventory.issue`/`request.fulfill`) alone is insufficient. The body accepts an
+optional `receiptReference` and a destination-facility-scoped `idempotencyKey`, each bounded to 200
+characters. One immutable `IssuanceReceipt` is unique per issuance and per
+`(facilityId, idempotencyKey)`. The issuance row and all unit rows are locked, validated, and updated
+in one transaction; retry semantics are idempotent and conflicting key reuse fails. An audit event
+`issuance.received` and a deduplicated notification are emitted only after a non-idempotent receipt.
+There is no bridge to transfers, no `AVAILABLE` transition, and no client-side medical decision.
+
+**Alternatives considered:** reusing `POST /transfers/:transferId/receive` (rejected: contradictory
+state machines and authorization scope); flipping issuance status without per-unit ledger movements
+(rejected: inventory conservation and auditability); allowing source staff to self-confirm receipt
+(rejected: separation of duties); treating an external `destinationReference` as an internal
+destination (rejected: receipt requires an authorized facility actor).
+
+**Consequences:** `RECEIVED_BY_DESTINATION` and `CANCELLED` are terminal issuance states. External
+pickup remains describe-only until an internal destination is supplied. Destination facility staff
+must be granted `issuance.receive`; the UI exposes the action only as an affordance while the API
+enforces authority. Reporting includes the new issuance status and movement type.
+
+**Verification:** `issuance-workflow.spec.ts`, `unit-state-machine.spec.ts`, permission-catalogue
+tests, `issuance.e2e-spec.ts` (authorization, idempotency, concurrency, rollback, invalid states),
+the terminal hospital-request Playwright journey, and updates to `API_CONTRACT.md`,
+`STATE_MACHINES.md`, and `RBAC_MATRIX.md`.
+
+## ADR-060 — Production dependency remediation uses compatible upgrades and an enforced audit gate
+
+**Status:** Accepted (Phase 8 finding closure)
+
+**Context:** `npm audit --omit=dev` reported 11 production advisories (8 high, 3 moderate) and no CI
+gate prevented reintroduction. Major upgrades such as Prisma 7 would require a separate migration
+and regression plan and were not appropriate for this closure.
+
+**Decision:** Apply same-major compatible dependency updates and narrowly scoped npm overrides for
+transitive packages, keeping Prisma on v6. Add `npm run audit:production`
+(`npm audit --omit=dev --audit-level=moderate`) and a GitHub Actions gate
+`.github/workflows/dependency-security.yml` that installs with `npm ci --ignore-scripts` and runs the
+same audit on pushes and pull requests. The gate is production-dependency scoped as required by the
+finding; dev-only advisories are not silently accepted here.
+
+**Alternatives considered:** leaving advisories documented only (would keep the high finding open);
+accepting breaking major upgrades without migration evidence (would risk schema/build regressions);
+suppressing or raising the audit threshold (would defeat the gate).
+
+**Consequences:** The local production dependency graph is clean and future production advisories
+fail CI. The workflow definition was added but GitHub Actions itself was not executed in this local
+environment; only the equivalent local audit command was executed.
+
+**Verification:** `npm audit --omit=dev` and `npm run audit:production` both reported
+`found 0 vulnerabilities`; typecheck, unit, API E2E, Playwright, build, and schema gates were rerun
+after the dependency changes.
+
+## ADR-061 — Final closure hardens receipt authority and repairs quality gates without config relaxation
+
+**Status:** Accepted (Phase 8 final closure)
+
+**Context:** Direct security/architecture/QA reviews were required because independent review subagents
+were unavailable. They found no new high or critical defects, but did find a stale authorization
+snapshot in issuance receipt, a literal local database password in a historical report, contradictory
+deployment/progress claims, retained temporary evidence logs, and red root lint/format gates.
+
+**Decision:** Re-check `issuance.receive` authority against the destination facility read under the
+locked issuance row inside the receipt transaction, not only against the pre-transaction snapshot.
+Redact the literal credential and mark the superseded Supabase deployment report as historical.
+Repair all lint errors with explicit types and all Prettier drift with formatting, without disabling
+rules, weakening configs, editing `.env`, or changing test behavior. Record direct reviews and their
+severities in `PHASE_8_DIRECT_REVIEWS.md` rather than presenting them as independent sign-offs.
+
+**Alternatives considered:** accepting stale snapshot authority (small TOCTOU exposure); documenting
+the credential and stale claims without fixing them (leaves actionable defects open); adding
+`eslint-disable`/`prettier-ignore` or ignoring files (would weaken enforceable gates).
+
+**Consequences:** Receipt authority is now evaluated on the authoritative locked destination row as
+well as at the controller/service entry. The repository's quality gates are enforceable at the root.
+Historical documents are explicitly marked superseded where they conflict with the local-only
+operating boundary.
+
+**Verification:** Final executed pipeline results, including lint/format, database identity checks,
+tests, builds, schema checks, audit, and security scans, are recorded in `PHASE_8_CLOSURE_REPORT.md`.
+
+## ADR-062 — Test-timeout calibration preserves assertions while accommodating real local workloads
+
+**Status:** Accepted (Phase 8 final verification)
+
+**Context:** During the final gate sweep, two web unit tests timed out at Vitest's 5s default while
+sharing a loaded machine with API unit work; two Playwright journeys timed out at the 30s default
+while driving real API transactions; and two API E2E setup tests timed out at the configured 15s
+limit. Isolated reruns and CLI-overridden longer runs completed successfully with unchanged
+assertions, proving environment-induced slowness rather than application defects.
+
+**Decision:** Set Playwright `timeout` to 120s and `expect.timeout` to 15s, web Vitest `testTimeout`
+to 15s, and API Vitest `testTimeout`/`hookTimeout` to 60s. Keep Playwright `retries: 0`,
+`forbidOnly: true`, every assertion, and every workflow expectation unchanged. Record the original
+failures and the final rerun counts rather than hiding them.
+
+**Alternatives considered:** adding retries (would mask flakiness); disabling or weakening assertions
+(would weaken safety evidence); leaving the defaults (would leave the final pipeline non-reproducible
+on the available machine).
+
+**Consequences:** Longer journeys have realistic headroom without altering what is verified. Final
+executed results are web unit 15 files/69 tests, Playwright 23/23 with zero retries, and API E2E 13
+files/207 tests.
+
+**Verification:** `PHASE_8_E2E_EVIDENCE.md` and `PHASE_8_CLOSURE_REPORT.md` record the failures,
+reruns, exact commands, and final counts.

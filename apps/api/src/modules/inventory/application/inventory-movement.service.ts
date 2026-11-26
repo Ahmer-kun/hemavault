@@ -18,12 +18,22 @@ export interface RecordMovementInput {
   issuanceId?: string | null;
   reason?: string | null;
   metadata?: Prisma.InputJsonValue | null;
-  unitUpdate?: Prisma.BloodComponentUnitUpdateInput;
+  /**
+   * Checked update fields plus the scalar facility foreign key. The scalar is
+   * required for transactional unit moves because the stale-write guard uses
+   * `updateMany`, which does not accept checked relation writes.
+   */
+  unitUpdate?: Prisma.BloodComponentUnitUpdateInput & { facilityId?: string };
 }
 
 const STATE_COMPATIBLE_MOVEMENT_TYPES: Partial<Record<UnitState, ReadonlySet<string>>> = {
   [UnitState.QUARANTINED]: new Set(['CREATED', 'QUARANTINED', 'STATE_CHANGE', 'RECONCILED']),
-  [UnitState.AVAILABLE]: new Set(['RELEASED_TO_AVAILABLE', 'STATE_CHANGE', 'RESERVATION_RELEASED', 'RECONCILED']),
+  [UnitState.AVAILABLE]: new Set([
+    'RELEASED_TO_AVAILABLE',
+    'STATE_CHANGE',
+    'RESERVATION_RELEASED',
+    'RECONCILED',
+  ]),
   [UnitState.RESERVED]: new Set(['RESERVED', 'STATE_CHANGE', 'RECONCILED']),
   [UnitState.EXPIRED]: new Set(['EXPIRED', 'STATE_CHANGE', 'RECONCILED']),
   [UnitState.DISCARDED]: new Set(['DISCARDED', 'STATE_CHANGE', 'RECONCILED']),
@@ -32,6 +42,7 @@ const STATE_COMPATIBLE_MOVEMENT_TYPES: Partial<Record<UnitState, ReadonlySet<str
   [UnitState.TRANSFER_PENDING]: new Set(['STATE_CHANGE', 'RECONCILED']),
   [UnitState.IN_TRANSIT]: new Set(['DISPATCHED', 'STATE_CHANGE', 'RECONCILED']),
   [UnitState.RECEIVED]: new Set(['RECEIVED', 'STATE_CHANGE', 'RECONCILED']),
+  [UnitState.RECEIVED_BY_DESTINATION]: new Set(['ISSUANCE_RECEIVED', 'STATE_CHANGE', 'RECONCILED']),
 };
 
 @Injectable()
@@ -63,7 +74,7 @@ export class InventoryMovementService {
       data: {
         state: toState,
         ...(input.unitUpdate ?? {}),
-      },
+      } as unknown as Prisma.BloodComponentUnitUncheckedUpdateManyInput,
     });
     if (updateResult.count !== 1) {
       throw new Error('INVENTORY_UNIT_STATE_CONFLICT');

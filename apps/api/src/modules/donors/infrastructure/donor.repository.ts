@@ -177,7 +177,11 @@ export class DonorRepository {
     return this.prisma.donorDeferral.findUnique({ where: { id } });
   }
 
-  async resolveDeferral(id: string, resolvedById: string, resolutionNote: string | null): Promise<void> {
+  async resolveDeferral(
+    id: string,
+    resolvedById: string,
+    resolutionNote: string | null,
+  ): Promise<void> {
     await this.prisma.donorDeferral.update({
       where: { id },
       data: { resolvedById, resolvedAt: new Date(), resolutionNote },

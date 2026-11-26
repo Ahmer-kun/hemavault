@@ -79,9 +79,10 @@ export class AllExceptionsFilter implements ExceptionFilter {
       );
     }
 
-    const resolvedCode = code !== STATUS_CODE_MAP[HttpStatus.INTERNAL_SERVER_ERROR]
-      ? code
-      : STATUS_CODE_MAP[status] ?? code;
+    const resolvedCode =
+      code !== STATUS_CODE_MAP[HttpStatus.INTERNAL_SERVER_ERROR]
+        ? code
+        : (STATUS_CODE_MAP[status] ?? code);
     const envelope: ErrorEnvelope = {
       error: {
         code: resolvedCode,

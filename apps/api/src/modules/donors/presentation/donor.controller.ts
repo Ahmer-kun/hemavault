@@ -14,10 +14,7 @@ import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { CsrfGuard } from '../../auth/presentation/csrf.guard';
 import type { AuthenticatedRequest } from '../../auth/presentation/authenticated-request';
 import type { ActorContext } from '../../rbac/domain/policy';
-import {
-  RequireAnywhere,
-  CurrentActor,
-} from '../../rbac/presentation/permissions.decorators';
+import { RequireAnywhere, CurrentActor } from '../../rbac/presentation/permissions.decorators';
 import {
   DeferralView,
   DonorDonationView,
@@ -66,7 +63,8 @@ export class DonorController {
     @Body() body: UpdateOwnProfileDto,
     @Req() req: AuthenticatedRequest,
   ): Promise<Envelope<DonorProfileView>> {
-    const dateOfBirth = body.dateOfBirth === null ? null : body.dateOfBirth ? new Date(body.dateOfBirth) : undefined;
+    const dateOfBirth =
+      body.dateOfBirth === null ? null : body.dateOfBirth ? new Date(body.dateOfBirth) : undefined;
     const data = await this.donorService.updateSelfProfile(
       actor,
       {
@@ -132,7 +130,12 @@ export class DonorController {
     @Query() query: ListDonorDonationsQueryDto,
     @Req() req: AuthenticatedRequest,
   ): Promise<Envelope<{ items: DonorDonationView[]; total: number }>> {
-    const data = await this.donorService.getDonorDonations(actor, donorId, query.limit, query.offset);
+    const data = await this.donorService.getDonorDonations(
+      actor,
+      donorId,
+      query.limit,
+      query.offset,
+    );
     return { data, meta: { requestId: req.requestId } };
   }
 
@@ -148,7 +151,8 @@ export class DonorController {
     @Body() body: UpdateDonorDto,
     @Req() req: AuthenticatedRequest,
   ): Promise<Envelope<DonorProfileView>> {
-    const dateOfBirth = body.dateOfBirth === null ? null : body.dateOfBirth ? new Date(body.dateOfBirth) : undefined;
+    const dateOfBirth =
+      body.dateOfBirth === null ? null : body.dateOfBirth ? new Date(body.dateOfBirth) : undefined;
     const data = await this.donorService.updateDonor(
       actor,
       donorId,

@@ -89,7 +89,7 @@ Verified findings (2026-09-21):
 - [x] Inventory movement ledger implemented. (append-only `InventoryMovement` in atomic tx; state+movement validated; stale-write guard; movement-type/target-state compatibility)
 - [x] Unit state machine implemented. (pure validator per STATE_MACHINES.md + ADR-016 RECALLED terminal)
 - [x] Expiration handling implemented. (lazy effective-state classification + bounded in-process sweep, no external worker — ADR-017)
-- [x] Reservation locking strategy implemented. (SELECT FOR UPDATE + recheck + active-claim check + partial unique active-claim index + facility-scoped idempotency + stale-write guard; ADR-020). **DB-level concurrency proof blocked** (no isolated Postgres available; tests written).
+- [x] Reservation locking strategy implemented. (SELECT FOR UPDATE + recheck + active-claim check + partial unique active-claim index + facility-scoped idempotency + stale-write guard; ADR-020). DB-level concurrency proof was subsequently executed against isolated PostgreSQL; see the verification entry below.
 - [x] Reconciliation strategy implemented. (append-only RECONCILED movement, state machine enforced, server-side auth/scope, reason required, AuditEvent emitted; policy may need further ADR refinement)
 - [x] Inventory audit history implemented for implemented commands. (immutable movement history exposed; AuditEvent emitted for move/quarantine/discard/reconcile; reservation/issuance commands are Phase 5 API scope)
 - [x] Concurrency tests pass. Verified 2026-11-11 against isolated local PostgreSQL (`hemavault-test-db`, `localhost:5433/hemavault_test`, migrations applied via `prisma migrate deploy`; `DATABASE_URL`/`TEST_DATABASE_URL` set to isolated DB only, never Supabase). `apps/api/test/inventory-concurrency.e2e-spec.ts`: **8 passed, 0 failed** (simultaneous same-unit reservations, idempotency retries, different idempotency keys, expired-unit rejection, DB partial unique index, facility isolation, 8-way invariant, tx rollback atomicity).
@@ -123,7 +123,7 @@ Verified findings (2026-09-21):
 - [x] In-app notification center implemented. (Step 3 backend/API: `GET /api/v1/notifications`, mark-read, read-all, and preferences endpoints scoped to the authenticated user. Operator UI remains Phase 8 — ADR-046.)
 - [x] Real-time events implemented only where justified. (Step 4: SSE `GET /api/v1/notifications/stream` over the existing Nest/Express/RxJS stack with `ready`/`notification.created`/`keepalive`, `Last-Event-ID` replay, and no new infrastructure — ADR-049.)
 - [x] Delivery/retry behavior tested. (Steps 3–6: dedupe/idempotent fan-out, replayed event IDs, delivery accounting; `EMAIL`/`SMS` recorded `SKIPPED / PROVIDER_NOT_CONFIGURED` because no provider is configured. No external delivery claimed.)
-- [x] **Supabase migration deployed** (20261111054529_phase6_transfers_notifications). All 9 migrations applied; database schema up to date. Phase 6 tables, enums, indexes, and FKs verified on Supabase. Partial unique index `TransferItem_unitId_active_unique` preserved. No clinical data inserted.
+- [x] Phase 6 migration verified locally only (20261111054529_phase6_transfers_notifications). All 9 migrations were applied to the isolated local PostgreSQL database; schema up to date. Phase 6 tables, enums, indexes, and FKs were verified there, including partial unique index `TransferItem_unitId_active_unique`. Supabase deployment was not authorized and was not performed. No clinical data inserted.
 
 ## Phase 7 — Analytics + Reporting
 
@@ -137,16 +137,20 @@ Verified findings (2026-09-21):
 
 ## Phase 8 — UX + Accessibility + Responsive Design
 
-- [ ] Design system tokens finalized.
-- [ ] Desktop navigation implemented.
-- [ ] Mobile navigation implemented.
-- [ ] Loading/empty/error/success states implemented.
-- [ ] Keyboard navigation verified.
-- [ ] Visible focus states verified.
-- [ ] Color contrast verified.
-- [ ] Form error semantics verified.
-- [ ] Tables/data grids usable on small screens.
-- [ ] Emergency workflow usable on constrained viewports.
+- [x] Design system tokens finalized. (`src/styles/index.css`; 8 WCAG token-contrast tests in `contrast.test.ts`; reduced-motion reset.)
+- [x] Desktop navigation implemented. (`AppShell.tsx`, `navigation.ts`, role-aware `Can` affordances, active-route state, breadcrumbs.)
+- [x] Mobile navigation implemented. (Accessible drawer with focus trap, Escape, focus restore, and Playwright 375px navigation test.)
+- [x] Loading/empty/error/success states implemented. (Shared `States`/`Alert`/`Toast` primitives, dashboard fallbacks with retry, and all domain list/detail pages.)
+- [x] Keyboard navigation verified. (Axe/keyboard component tests, sortable `DataTable` headers with `aria-sort`, dialog focus management, Playwright skip-link/drawer tests.)
+- [x] Visible focus states verified. (Global tokenized focus ring plus component/interaction tests.)
+- [x] Color contrast verified. (Automated token-contrast coverage; axe suite retains its documented `color-contrast` exclusion because axe cannot resolve CSS custom properties reliably.)
+- [x] Form error semantics verified. (`Field` labels/`aria-invalid`/`aria-describedby`, error summaries, accessible confirm dialogs, auth/workflow component tests.)
+- [x] Tables/data grids usable on small screens. (`DataTable` captions/scoped headers/horizontal scroll with card fallbacks.)
+- [x] Emergency workflow usable on constrained viewports. (Request create/detail and critical actions covered by responsive navigation and the final 23/23 Playwright suite.)
+
+- [x] Full terminal E2E journeys executed. (Auth/session, donor registration→verification→booking→check-in→history, donation collection→screening→quarantine→release→inventory, request approval→matching→reservation→issuance→receipt→fulfilled, transfer dispatch→receipt→destination inventory, notifications/analytics, authorization failures, and cross-facility isolation; 23/23 passed.)
+- [x] Issuance destination handoff/receipt implemented. (`POST /api/v1/issuances/:issuanceId/receive`, `RECEIVED_BY_DESTINATION`, `ISSUANCE_RECEIVED` ledger, `IssuanceReceipt`, transactional locks, idempotency, audit, notification, destination-scoped `issuance.receive`, UI affordance, contract/RBAC/state-machine updates; ADR-059.)
+- [x] Production dependency advisories remediated and gated. (`npm audit --omit=dev` = 0 vulnerabilities; `npm run audit:production`; `.github/workflows/dependency-security.yml`; ADR-060.)
 
 ## Phase 9 — Hardening + Verification
 
@@ -688,4 +692,34 @@ Tests (isolated PostgreSQL localhost:5433/hemavault_test; container hemavault-te
 Lint/format: all Phase 7 files plus app.module.ts and the new e2e suite pass targeted eslint and Prettier. Full-repo `npm run lint` still reports 132 pre-existing errors and `npm run format:check` still reports pre-existing drift (including dist/) outside Phase 7 — unchanged by this phase.
 Known limitations: analytics are on-demand aggregates (no snapshot/caching layer); exports are buffered CSV rather than streamed; the expiring view is deterministic only; no operator dashboard UI (Phase 8); reporting permissions are global-or-facility, not organization-scoped roles. No Supabase deployment and no commits/pushes were performed.
 Decision/ADR reference: ADR-050.
+```
+
+### Phase 8 entry
+
+```text
+Date: 2026-11-24
+Phase: Phase 8 final closure (UX + Accessibility + Frontend Integration + finding remediation)
+Scope implemented: complete React/TypeScript operator UI in apps/web/src (design tokens, accessible primitives, responsive AppShell/Router, auth/session/CSRF provider, domain pages for dashboard, donors, donations, inventory, requests, transfers, notifications, campaigns, analytics/reports, administration and profile); supporting API hardening; five terminal Playwright journeys with deterministic isolated fixtures; issuance destination handoff/receipt lifecycle; production dependency remediation and CI audit gate. One additive forward-only migration was applied to the isolated database only. No .env, deployment, or Supabase change.
+Safety: UI permission checks are affordance-only; backend authorization, facility scoping, transactions and state machines remain authoritative. No compatibility/deferral/shelf-life/transfusion logic was added to the client. CSRF transport cookie is non-authenticating; session cookie remains HTTP-only; no token is written to browser storage. Issuance receipt is separate from transfer receipt; issued units never return to AVAILABLE.
+Final verification (2026-11-25; isolated PostgreSQL localhost:5433/hemavault_test; container hemavault-test-db, image postgres:16, host port 5433; identity/health rechecked before each DB operation): root typecheck, root lint, and root format:check all passed; API unit 38 files/264 tests passed; web unit 15 files/69 tests passed; Playwright 23/23 passed in 4.6m with zero failures, skips, or retries after timeout calibration; API E2E 13 files/207 tests passed after Playwright; npm run build passed (non-fatal >500 kB web chunk warning); prisma validate passed; prisma migrate status reported 10 migrations and schema up to date; npm audit --omit=dev and npm run audit:production both reported 0 vulnerabilities; git diff --check passed with line-ending warnings only. Secret-literal scan found only benign test/build placeholders, no real credential.
+Executed failures and reruns: an early web unit run had two 5s timeouts while competing with API unit work and passed on isolated rerun; pre-calibration Playwright runs failed at donor registration and hospital-request steps on 30s defaults, then passed 23/23 with a 120s test timeout and 15s expect timeout; a pre-calibration API E2E run had two 15s donor-donation timeouts, then passed 207/207 with a 60s timeout. No assertion, retry count, or accessibility/security expectation was weakened; see ADR-062.
+Known limitations: per-email throttle rotation, audit/hash-chain atomicity, login CSRF gap, CSP unsafe-inline, token-bearing reset URLs, single-origin assumption, Vite chunk-size warning, and the GitHub Actions workflow definition not executed locally. The three former high findings (terminal E2E coverage, issuance receipt, production dependency advisories) are closed with evidence in PHASE_8_E2E_EVIDENCE.md and PHASE_8_CLOSURE_REPORT.md. No commits/pushes were performed.
+Decision/ADR reference: ADR-051 through ADR-058 remain in force; ADR-057 is superseded for the three findings; ADR-059 (issuance receipt), ADR-060 (production dependency gate), ADR-061 (receipt authority hardening and quality-gate repair), and ADR-062 (realistic test-timeout calibration) were added.
+Verdict: PHASE 8 — COMPLETE AND VERIFIED.
+```
+
+### Phase 8 final verification journal (2026-11-25)
+
+```text
+Collected the completed lint-typing subagent work: 10 API spec/E2E files converted from explicit any
+to precise mocks/types; API lint and typecheck clean. Repaired root Prettier drift without config or
+ignore changes; root lint and format:check now pass. Added in-transaction issuance receipt authority
+re-check, redacted a historical credential literal, and marked a contradictory Supabase report as
+superseded. Calibrated Playwright (120s test / 15s expect), web Vitest (15s), and API Vitest (60s)
+timeouts after observing environment-induced 30s/5s/15s failures; no assertion was relaxed. Final
+pipeline: API unit 38/264, web unit 15/69, Playwright 23/23 in 4.6m, API E2E 13/207, typecheck,
+lint, format, build, Prisma validate/status (10 migrations), production audits (0 vulnerabilities),
+git diff --check, and secret-literal scan all passed. No .env change, destructive DB operation,
+Supabase access, commit, push, reset, stash, or history rewrite. Awaiting explicit user instruction
+before any commit or push.
 ```

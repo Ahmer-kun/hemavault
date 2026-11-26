@@ -1,6 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { CampaignStatus } from '@prisma/client';
-import { canBookCampaignRegistration, canCheckInToCampaign, CampaignGateContext } from './booking-rules';
+import {
+  canBookCampaignRegistration,
+  canCheckInToCampaign,
+  CampaignGateContext,
+} from './booking-rules';
 
 function context(overrides: Partial<CampaignGateContext> = {}): CampaignGateContext {
   return {

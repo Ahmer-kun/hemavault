@@ -47,4 +47,19 @@ describe('validateEnv', () => {
       validateEnv({ DATABASE_URL: 'postgresql://u:p@localhost:5432/db', NODE_ENV: 'staging' }),
     ).toThrow(/NODE_ENV/);
   });
+
+  it('fails closed when production does not require secure cookies', () => {
+    expect(() =>
+      validateEnv({ DATABASE_URL: 'postgresql://u:p@localhost:5432/db', NODE_ENV: 'production' }),
+    ).toThrow(/COOKIE_SECURE/);
+  });
+
+  it('accepts production configuration with secure cookies', () => {
+    const env = validateEnv({
+      DATABASE_URL: 'postgresql://u:p@localhost:5432/db',
+      NODE_ENV: 'production',
+      COOKIE_SECURE: 'true',
+    });
+    expect(env.COOKIE_SECURE).toBe(true);
+  });
 });

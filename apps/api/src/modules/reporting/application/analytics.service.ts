@@ -479,14 +479,28 @@ export class AnalyticsService {
         }),
         this.prisma.issuanceItem.groupBy({
           by: ['unitId'],
-          where: { issuance: { ...issuanceWhere, status: IssuanceStatus.CONFIRMED } },
+          where: {
+            issuance: {
+              ...issuanceWhere,
+              status: {
+                in: [IssuanceStatus.CONFIRMED, IssuanceStatus.RECEIVED_BY_DESTINATION],
+              },
+            },
+          },
         }),
         this.prisma.issuanceItem.groupBy({
           by: ['unitId'],
           where: { issuance: { ...issuanceWhere, status: IssuanceStatus.CANCELLED } },
         }),
         this.prisma.issuanceItem.count({
-          where: { issuance: { ...issuanceWhere, status: IssuanceStatus.CONFIRMED } },
+          where: {
+            issuance: {
+              ...issuanceWhere,
+              status: {
+                in: [IssuanceStatus.CONFIRMED, IssuanceStatus.RECEIVED_BY_DESTINATION],
+              },
+            },
+          },
         }),
         this.prisma.transfer.groupBy({
           by: ['status'],

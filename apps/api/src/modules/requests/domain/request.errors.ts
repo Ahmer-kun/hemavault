@@ -77,7 +77,9 @@ export function matchingPolicyUnavailableError(
   );
 }
 
-export function matchingRuleSetAmbiguousError(details: Record<string, unknown> = {}): AppHttpException {
+export function matchingRuleSetAmbiguousError(
+  details: Record<string, unknown> = {},
+): AppHttpException {
   return new AppHttpException(
     HttpStatus.CONFLICT,
     'MATCHING_POLICY_UNAVAILABLE',

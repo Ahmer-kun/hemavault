@@ -6,11 +6,13 @@ export class ComponentTypeService {
   constructor(private readonly prisma: PrismaService) {}
 
   list() {
-    return this.prisma.componentType.findMany({ where: { isActive: true }, orderBy: { code: 'asc' } });
+    return this.prisma.componentType.findMany({
+      where: { isActive: true },
+      orderBy: { code: 'asc' },
+    });
   }
 
   findById(id: string) {
     return this.prisma.componentType.findUnique({ where: { id } });
   }
 }
-

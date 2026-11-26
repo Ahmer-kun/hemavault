@@ -18,11 +18,7 @@ import type { ActorContext } from '../../rbac/domain/policy';
 import { CurrentActor, RequireGlobal } from '../../rbac/presentation/permissions.decorators';
 import { MeView, RequestContext, UserAdminService } from '../application/user-admin.service';
 import { UserListResult } from '../application/user-admin.service';
-import {
-  AssignRoleDto,
-  ListUsersQueryDto,
-  UpdateProfileDto,
-} from './user-admin.dto';
+import { AssignRoleDto, ListUsersQueryDto, UpdateProfileDto } from './user-admin.dto';
 
 interface Envelope<T> {
   data: T;

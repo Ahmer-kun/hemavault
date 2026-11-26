@@ -25,7 +25,10 @@ function sessionCookie(res: request.Response): string {
 function csrfOf(res: request.Response): string {
   return res.body.data.csrfToken as string;
 }
-interface Credentials { cookie: string; csrf: string; }
+interface Credentials {
+  cookie: string;
+  csrf: string;
+}
 
 describe('Blood requests (e2e)', () => {
   let app: INestApplication;
@@ -68,7 +71,9 @@ describe('Blood requests (e2e)', () => {
     await prisma.$executeRawUnsafe(
       `DELETE FROM "AuditEvent" WHERE "actorUserId" IN (SELECT "id" FROM "User" WHERE "email" LIKE '%@${EMAIL_DOMAIN}') OR ${reqScope};`,
     );
-    await prisma.$executeRawUnsafe(`DELETE FROM "IssuanceItem" WHERE "issuanceId" IN (SELECT "id" FROM "Issuance" WHERE ${reqScope});`);
+    await prisma.$executeRawUnsafe(
+      `DELETE FROM "IssuanceItem" WHERE "issuanceId" IN (SELECT "id" FROM "Issuance" WHERE ${reqScope});`,
+    );
     await prisma.$executeRawUnsafe(`DELETE FROM "Issuance" WHERE ${reqScope};`);
     await prisma.$executeRawUnsafe(
       `DELETE FROM "ReservationItem" WHERE "reservationId" IN (SELECT "id" FROM "Reservation" WHERE ${reqScope});`,
@@ -81,7 +86,9 @@ describe('Blood requests (e2e)', () => {
     await prisma.$executeRawUnsafe(
       `DELETE FROM "FacilityMembership" WHERE "userId" IN (SELECT "id" FROM "User" WHERE "email" LIKE '%@${EMAIL_DOMAIN}') OR "facilityId" IN (SELECT "id" FROM "Facility" WHERE ${facWhere});`,
     );
-    await prisma.userRole.deleteMany({ where: { user: { email: { endsWith: `@${EMAIL_DOMAIN}` } } } });
+    await prisma.userRole.deleteMany({
+      where: { user: { email: { endsWith: `@${EMAIL_DOMAIN}` } } },
+    });
     await prisma.$executeRawUnsafe(`DELETE FROM "Facility" WHERE ${facWhere};`);
     await prisma.$executeRawUnsafe(`DELETE FROM "Organization" WHERE ${orgWhere};`);
     await prisma.user.deleteMany({ where: { email: { endsWith: `@${EMAIL_DOMAIN}` } } });
@@ -94,7 +101,10 @@ describe('Blood requests (e2e)', () => {
     return last.tokenValue;
   };
   async function verifiedUser(email: string): Promise<string> {
-    await request(app.getHttpServer()).post('/api/v1/auth/register').send({ email, password: PASSWORD }).expect(201);
+    await request(app.getHttpServer())
+      .post('/api/v1/auth/register')
+      .send({ email, password: PASSWORD })
+      .expect(201);
     const token = lastToken();
     const v = await request(app.getHttpServer()).post('/api/v1/auth/verify-email').send({ token });
     expect(v.status).toBe(200);
@@ -105,7 +115,10 @@ describe('Blood requests (e2e)', () => {
   async function login(email: string): Promise<Credentials> {
     const cached = creds.get(email);
     if (cached) return cached;
-    const res = await request(app.getHttpServer()).post('/api/v1/auth/login').send({ email, password: PASSWORD }).expect(200);
+    const res = await request(app.getHttpServer())
+      .post('/api/v1/auth/login')
+      .send({ email, password: PASSWORD })
+      .expect(200);
     const c = { cookie: sessionCookie(res), csrf: csrfOf(res) };
     creds.set(email, c);
     return c;
@@ -167,10 +180,14 @@ describe('Blood requests (e2e)', () => {
       fidA = facA[0]!;
       fidB = facB[0]!;
 
-      managerA.email = makeEmail('mgr-a'); managerA.id = await verifiedUser(managerA.email);
-      hospitalA.email = makeEmail('hosp-a'); hospitalA.id = await verifiedUser(hospitalA.email);
-      managerB.email = makeEmail('mgr-b'); managerB.id = await verifiedUser(managerB.email);
-      outsider.email = makeEmail('out'); outsider.id = await verifiedUser(outsider.email);
+      managerA.email = makeEmail('mgr-a');
+      managerA.id = await verifiedUser(managerA.email);
+      hospitalA.email = makeEmail('hosp-a');
+      hospitalA.id = await verifiedUser(hospitalA.email);
+      managerB.email = makeEmail('mgr-b');
+      managerB.id = await verifiedUser(managerB.email);
+      outsider.email = makeEmail('out');
+      outsider.id = await verifiedUser(outsider.email);
       await addMember(fidA, managerA.id, 'FACILITY_MANAGER');
       await addMember(fidA, hospitalA.id, 'HOSPITAL_STAFF');
       await addMember(fidB, managerB.id, 'FACILITY_MANAGER');
@@ -223,10 +240,16 @@ describe('Blood requests (e2e)', () => {
 
     it('gets and lists in scope', async () => {
       const auth = await login(managerA.email);
-      const get = await request(app.getHttpServer()).get(`/api/v1/requests/${requestId}`).set('Cookie', auth.cookie).expect(200);
+      const get = await request(app.getHttpServer())
+        .get(`/api/v1/requests/${requestId}`)
+        .set('Cookie', auth.cookie)
+        .expect(200);
       expect(get.body.data.id).toBe(requestId);
-      const list = await request(app.getHttpServer()).get('/api/v1/requests').set('Cookie', auth.cookie).expect(200);
-      expect(list.body.data.items.some((r: any) => r.id === requestId)).toBe(true);
+      const list = await request(app.getHttpServer())
+        .get('/api/v1/requests')
+        .set('Cookie', auth.cookie)
+        .expect(200);
+      expect(list.body.data.items.some((r: { id: string }) => r.id === requestId)).toBe(true);
       expect(list.body.data.total).toBeGreaterThan(0);
     });
 
@@ -236,7 +259,10 @@ describe('Blood requests (e2e)', () => {
         .patch(`/api/v1/requests/${requestId}`)
         .set('Cookie', auth.cookie)
         .set('x-csrf-token', auth.csrf)
-        .send({ urgency: 'CRITICAL', lines: [{ componentTypeId, quantityRequested: 3, notes: 'n' }] })
+        .send({
+          urgency: 'CRITICAL',
+          lines: [{ componentTypeId, quantityRequested: 3, notes: 'n' }],
+        })
         .expect(200);
       expect(res.body.data.urgency).toBe('CRITICAL');
       expect(res.body.data.emergencyEscalatedAt).toBeTruthy();
@@ -258,34 +284,47 @@ describe('Blood requests (e2e)', () => {
     beforeAll(async () => {
       const a = await login(hospitalA.email);
       const r1 = await request(app.getHttpServer())
-        .post('/api/v1/requests').set('Cookie', a.cookie).set('x-csrf-token', a.csrf)
-        .send({ facilityId: fidA, lines: [{ componentTypeId, quantityRequested: 1 }] }).expect(201);
+        .post('/api/v1/requests')
+        .set('Cookie', a.cookie)
+        .set('x-csrf-token', a.csrf)
+        .send({ facilityId: fidA, lines: [{ componentTypeId, quantityRequested: 1 }] })
+        .expect(201);
       reqA = r1.body.data.id;
       // create in facB as super admin (has approve/global create context via service? super has request.self.create)
       const r2 = await request(app.getHttpServer())
-        .post('/api/v1/requests').set('Cookie', superAuth.cookie).set('x-csrf-token', superAuth.csrf)
-        .send({ facilityId: fidB, lines: [{ componentTypeId, quantityRequested: 1 }] }).expect(201);
+        .post('/api/v1/requests')
+        .set('Cookie', superAuth.cookie)
+        .set('x-csrf-token', superAuth.csrf)
+        .send({ facilityId: fidB, lines: [{ componentTypeId, quantityRequested: 1 }] })
+        .expect(201);
       reqB = r2.body.data.id;
     });
 
     it('masks cross-facility request as 404', async () => {
       const auth = await login(managerA.email);
-      const res = await request(app.getHttpServer()).get(`/api/v1/requests/${reqB}`).set('Cookie', auth.cookie);
+      const res = await request(app.getHttpServer())
+        .get(`/api/v1/requests/${reqB}`)
+        .set('Cookie', auth.cookie);
       expect(res.status).toBe(404);
       expect(res.body.error.code).toBe('REQUEST_NOT_FOUND');
     });
 
     it('scopes list to permitted facilities', async () => {
       const auth = await login(managerA.email);
-      const list = await request(app.getHttpServer()).get('/api/v1/requests').set('Cookie', auth.cookie).expect(200);
-      const ids = list.body.data.items.map((r: any) => r.id);
+      const list = await request(app.getHttpServer())
+        .get('/api/v1/requests')
+        .set('Cookie', auth.cookie)
+        .expect(200);
+      const ids = list.body.data.items.map((r: { id: string }) => r.id);
       expect(ids).toContain(reqA);
       expect(ids).not.toContain(reqB);
     });
 
     it('denies outsider without request permissions', async () => {
       const auth = await login(outsider.email);
-      const res = await request(app.getHttpServer()).get('/api/v1/requests').set('Cookie', auth.cookie);
+      const res = await request(app.getHttpServer())
+        .get('/api/v1/requests')
+        .set('Cookie', auth.cookie);
       expect(res.status).toBe(403);
       expect(res.body.error.code).toBe('FORBIDDEN');
     });
@@ -298,7 +337,10 @@ describe('Blood requests (e2e)', () => {
         .set('x-csrf-token', superAuth.csrf)
         .expect(200);
       const a = await login(managerA.email);
-      const res = await request(app.getHttpServer()).post(`/api/v1/requests/${reqB}/approve`).set('Cookie', a.cookie).set('x-csrf-token', a.csrf);
+      const res = await request(app.getHttpServer())
+        .post(`/api/v1/requests/${reqB}/approve`)
+        .set('Cookie', a.cookie)
+        .set('x-csrf-token', a.csrf);
       expect(res.status).toBe(404); // out of scope masked
       expect(res.body.error.code).toBe('REQUEST_NOT_FOUND');
     });
@@ -308,23 +350,37 @@ describe('Blood requests (e2e)', () => {
     async function createDraft(): Promise<string> {
       const auth = await login(hospitalA.email);
       const res = await request(app.getHttpServer())
-        .post('/api/v1/requests').set('Cookie', auth.cookie).set('x-csrf-token', auth.csrf)
-        .send({ facilityId: fidA, lines: [{ componentTypeId, quantityRequested: 1 }] }).expect(201);
+        .post('/api/v1/requests')
+        .set('Cookie', auth.cookie)
+        .set('x-csrf-token', auth.csrf)
+        .send({ facilityId: fidA, lines: [{ componentTypeId, quantityRequested: 1 }] })
+        .expect(201);
       return res.body.data.id;
     }
 
     it('follows submit -> approve lifecycle and records audit', async () => {
       const id = await createDraft();
       const h = await login(hospitalA.email);
-      const sub = await request(app.getHttpServer()).post(`/api/v1/requests/${id}/submit`).set('Cookie', h.cookie).set('x-csrf-token', h.csrf).expect(200);
+      const sub = await request(app.getHttpServer())
+        .post(`/api/v1/requests/${id}/submit`)
+        .set('Cookie', h.cookie)
+        .set('x-csrf-token', h.csrf)
+        .expect(200);
       expect(sub.body.data.status).toBe('SUBMITTED');
       expect(sub.body.data.submittedAt).toBeTruthy();
       const m = await login(managerA.email);
-      const appr = await request(app.getHttpServer()).post(`/api/v1/requests/${id}/approve`).set('Cookie', m.cookie).set('x-csrf-token', m.csrf).expect(200);
+      const appr = await request(app.getHttpServer())
+        .post(`/api/v1/requests/${id}/approve`)
+        .set('Cookie', m.cookie)
+        .set('x-csrf-token', m.csrf)
+        .expect(200);
       expect(appr.body.data.status).toBe('APPROVED');
       expect(appr.body.data.reviewedAt).toBeTruthy();
       expect(appr.body.data.approvedAt).toBeTruthy();
-      const audits = await prisma.auditEvent.findMany({ where: { targetType: 'BloodRequest', targetId: id }, orderBy: { occurredAt: 'asc' } });
+      const audits = await prisma.auditEvent.findMany({
+        where: { targetType: 'BloodRequest', targetId: id },
+        orderBy: { occurredAt: 'asc' },
+      });
       const actions = audits.map((a) => a.action);
       expect(actions).toContain('request.created');
       expect(actions).toContain('request.submitted');
@@ -334,11 +390,24 @@ describe('Blood requests (e2e)', () => {
     it('rejects with required reason', async () => {
       const id = await createDraft();
       const h = await login(hospitalA.email);
-      await request(app.getHttpServer()).post(`/api/v1/requests/${id}/submit`).set('Cookie', h.cookie).set('x-csrf-token', h.csrf).expect(200);
+      await request(app.getHttpServer())
+        .post(`/api/v1/requests/${id}/submit`)
+        .set('Cookie', h.cookie)
+        .set('x-csrf-token', h.csrf)
+        .expect(200);
       const m = await login(managerA.email);
-      const bad = await request(app.getHttpServer()).post(`/api/v1/requests/${id}/reject`).set('Cookie', m.cookie).set('x-csrf-token', m.csrf).send({ reason: '' });
+      const bad = await request(app.getHttpServer())
+        .post(`/api/v1/requests/${id}/reject`)
+        .set('Cookie', m.cookie)
+        .set('x-csrf-token', m.csrf)
+        .send({ reason: '' });
       expect(bad.status).toBe(400);
-      const ok = await request(app.getHttpServer()).post(`/api/v1/requests/${id}/reject`).set('Cookie', m.cookie).set('x-csrf-token', m.csrf).send({ reason: 'insufficient info' }).expect(200);
+      const ok = await request(app.getHttpServer())
+        .post(`/api/v1/requests/${id}/reject`)
+        .set('Cookie', m.cookie)
+        .set('x-csrf-token', m.csrf)
+        .send({ reason: 'insufficient info' })
+        .expect(200);
       expect(ok.body.data.status).toBe('REJECTED');
       expect(ok.body.data.rejectionReason).toBe('insufficient info');
     });
@@ -347,17 +416,34 @@ describe('Blood requests (e2e)', () => {
       const id = await createDraft();
       const m = await login(managerA.email);
       // cannot approve draft directly
-      const badApprove = await request(app.getHttpServer()).post(`/api/v1/requests/${id}/approve`).set('Cookie', m.cookie).set('x-csrf-token', m.csrf);
+      const badApprove = await request(app.getHttpServer())
+        .post(`/api/v1/requests/${id}/approve`)
+        .set('Cookie', m.cookie)
+        .set('x-csrf-token', m.csrf);
       expect(badApprove.status).toBe(409);
       expect(badApprove.body.error.code).toBe('INVALID_REQUEST_TRANSITION');
       // cancel draft, then cannot submit
-      await request(app.getHttpServer()).post(`/api/v1/requests/${id}/cancel`).set('Cookie', m.cookie).set('x-csrf-token', m.csrf).send({ reason: 'test' }).expect(200);
+      await request(app.getHttpServer())
+        .post(`/api/v1/requests/${id}/cancel`)
+        .set('Cookie', m.cookie)
+        .set('x-csrf-token', m.csrf)
+        .send({ reason: 'test' })
+        .expect(200);
       const h = await login(hospitalA.email);
-      const afterTerm = await request(app.getHttpServer()).post(`/api/v1/requests/${id}/submit`).set('Cookie', h.cookie).set('x-csrf-token', h.csrf);
+      const afterTerm = await request(app.getHttpServer())
+        .post(`/api/v1/requests/${id}/submit`)
+        .set('Cookie', h.cookie)
+        .set('x-csrf-token', h.csrf);
       expect(afterTerm.status).toBe(409);
-      expect(['REQUEST_TERMINAL_STATE', 'INVALID_REQUEST_TRANSITION']).toContain(afterTerm.body.error.code);
+      expect(['REQUEST_TERMINAL_STATE', 'INVALID_REQUEST_TRANSITION']).toContain(
+        afterTerm.body.error.code,
+      );
       // cannot update cancelled
-      const upd = await request(app.getHttpServer()).patch(`/api/v1/requests/${id}`).set('Cookie', h.cookie).set('x-csrf-token', h.csrf).send({ operationalNotes: 'x' });
+      const upd = await request(app.getHttpServer())
+        .patch(`/api/v1/requests/${id}`)
+        .set('Cookie', h.cookie)
+        .set('x-csrf-token', h.csrf)
+        .send({ operationalNotes: 'x' });
       expect(upd.status).toBe(409);
       expect(upd.body.error.code).toBe('REQUEST_MUTABLE_FIELDS_LOCKED');
     });
@@ -365,8 +451,17 @@ describe('Blood requests (e2e)', () => {
     it('cancels submitted request', async () => {
       const id = await createDraft();
       const h = await login(hospitalA.email);
-      await request(app.getHttpServer()).post(`/api/v1/requests/${id}/submit`).set('Cookie', h.cookie).set('x-csrf-token', h.csrf).expect(200);
-      const cancelled = await request(app.getHttpServer()).post(`/api/v1/requests/${id}/cancel`).set('Cookie', h.cookie).set('x-csrf-token', h.csrf).send({}).expect(200);
+      await request(app.getHttpServer())
+        .post(`/api/v1/requests/${id}/submit`)
+        .set('Cookie', h.cookie)
+        .set('x-csrf-token', h.csrf)
+        .expect(200);
+      const cancelled = await request(app.getHttpServer())
+        .post(`/api/v1/requests/${id}/cancel`)
+        .set('Cookie', h.cookie)
+        .set('x-csrf-token', h.csrf)
+        .send({})
+        .expect(200);
       expect(cancelled.body.data.status).toBe('CANCELLED');
       expect(cancelled.body.data.cancelledAt).toBeTruthy();
     });
@@ -376,10 +471,20 @@ describe('Blood requests (e2e)', () => {
     it('rolled-back draft update leaves request/lines unchanged', async () => {
       const auth = await login(hospitalA.email);
       const created = await request(app.getHttpServer())
-        .post('/api/v1/requests').set('Cookie', auth.cookie).set('x-csrf-token', auth.csrf)
-        .send({ facilityId: fidA, operationalNotes: 'before', lines: [{ componentTypeId, quantityRequested: 1 }] }).expect(201);
+        .post('/api/v1/requests')
+        .set('Cookie', auth.cookie)
+        .set('x-csrf-token', auth.csrf)
+        .send({
+          facilityId: fidA,
+          operationalNotes: 'before',
+          lines: [{ componentTypeId, quantityRequested: 1 }],
+        })
+        .expect(201);
       const id = created.body.data.id;
-      const before = await prisma.bloodRequest.findUnique({ where: { id }, include: { lines: true } });
+      const before = await prisma.bloodRequest.findUnique({
+        where: { id },
+        include: { lines: true },
+      });
       await expect(
         prisma.$transaction(async (tx) => {
           await tx.bloodRequestLine.deleteMany({ where: { requestId: id } });
@@ -387,7 +492,10 @@ describe('Blood requests (e2e)', () => {
           throw new Error('FORCE_ROLLBACK');
         }),
       ).rejects.toThrow('FORCE_ROLLBACK');
-      const after = await prisma.bloodRequest.findUnique({ where: { id }, include: { lines: true } });
+      const after = await prisma.bloodRequest.findUnique({
+        where: { id },
+        include: { lines: true },
+      });
       expect(after?.operationalNotes).toBe(before?.operationalNotes);
       expect(after?.lines).toHaveLength(before?.lines.length ?? 0);
     });

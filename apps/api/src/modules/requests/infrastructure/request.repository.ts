@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import { BloodRequestStatus, Prisma, RequestUrgency } from '@prisma/client';
+import { BloodGroup, BloodRequestStatus, Prisma, RequestUrgency } from '@prisma/client';
 import { PrismaService } from '../../../common/database/prisma.service';
 
 export interface RequestListInput {
@@ -8,6 +8,19 @@ export interface RequestListInput {
   urgency?: RequestUrgency;
   limit: number;
   offset: number;
+}
+
+export interface RequestStatusPatch {
+  status: BloodRequestStatus;
+  submittedAt?: Date;
+  reviewedAt?: Date;
+  approvedAt?: Date;
+  rejectedAt?: Date;
+  cancelledAt?: Date;
+  fulfilledAt?: Date;
+  expiredAt?: Date;
+  rejectionReason?: string | null;
+  cancellationReason?: string | null;
 }
 
 const requestInclude = {
@@ -73,7 +86,7 @@ export class RequestRepository {
     emergencyEscalatedAt: Date | null;
     lines: Array<{
       componentTypeId: string;
-      bloodGroupRequired: string | null;
+      bloodGroupRequired: BloodGroup | null;
       quantityRequested: number;
       notes: string | null;
     }>;
@@ -92,7 +105,7 @@ export class RequestRepository {
         lines: {
           create: data.lines.map((line) => ({
             componentTypeId: line.componentTypeId,
-            bloodGroupRequired: line.bloodGroupRequired as any,
+            bloodGroupRequired: line.bloodGroupRequired,
             quantityRequested: line.quantityRequested,
             notes: line.notes,
           })),
@@ -112,7 +125,7 @@ export class RequestRepository {
       emergencyEscalatedAt?: Date | null;
       lines?: Array<{
         componentTypeId: string;
-        bloodGroupRequired: string | null;
+        bloodGroupRequired: BloodGroup | null;
         quantityRequested: number;
         notes: string | null;
       }>;
@@ -130,7 +143,9 @@ export class RequestRepository {
           ...(data.patientReferenceCode !== undefined
             ? { patientReferenceCode: data.patientReferenceCode }
             : {}),
-          ...(data.operationalNotes !== undefined ? { operationalNotes: data.operationalNotes } : {}),
+          ...(data.operationalNotes !== undefined
+            ? { operationalNotes: data.operationalNotes }
+            : {}),
           ...(data.emergencyEscalatedAt !== undefined
             ? { emergencyEscalatedAt: data.emergencyEscalatedAt }
             : {}),
@@ -139,7 +154,7 @@ export class RequestRepository {
                 lines: {
                   create: data.lines.map((line) => ({
                     componentTypeId: line.componentTypeId,
-                    bloodGroupRequired: line.bloodGroupRequired as any,
+                    bloodGroupRequired: line.bloodGroupRequired,
                     quantityRequested: line.quantityRequested,
                     notes: line.notes,
                   })),
@@ -177,18 +192,7 @@ export class RequestRepository {
   async setStatusIfCurrent(
     id: string,
     currentStatus: BloodRequestStatus,
-    data: {
-      status: BloodRequestStatus;
-      submittedAt?: Date;
-      reviewedAt?: Date;
-      approvedAt?: Date;
-      rejectedAt?: Date;
-      cancelledAt?: Date;
-      fulfilledAt?: Date;
-      expiredAt?: Date;
-      rejectionReason?: string | null;
-      cancellationReason?: string | null;
-    },
+    data: RequestStatusPatch,
   ): Promise<RequestWithDetails | null> {
     const updated = await this.prisma.bloodRequest.updateMany({
       where: { id, status: currentStatus },

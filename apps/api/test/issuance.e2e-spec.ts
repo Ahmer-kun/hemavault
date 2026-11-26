@@ -33,7 +33,11 @@ const describeIf = TEST_URL ? describe : describe.skip;
 
 function assertSafeTestDatabase(url: string): void {
   const lower = url.toLowerCase();
-  if (lower.includes('supabase') || lower.includes('pooler.supabase') || lower.includes('.supabase.co')) {
+  if (
+    lower.includes('supabase') ||
+    lower.includes('pooler.supabase') ||
+    lower.includes('.supabase.co')
+  ) {
     throw new Error('Refusing to run issuance tests against a Supabase/shared database URL.');
   }
   if (!/localhost|127\.0\.0\.1|::1/.test(lower)) {
@@ -81,6 +85,17 @@ describeIf('Issuance and fulfillment (real PostgreSQL)', () => {
       globalPermissions: new Set<string>(),
       facilityPermissions: new Map<string, ReadonlySet<string>>([
         [facilityAId, new Set(['inventory.issue', 'request.read', 'inventory.read'])],
+      ]),
+    };
+  }
+
+  function destinationActor() {
+    return {
+      userId: adminId.value,
+      sessionId: 'issuance-session-destination',
+      globalPermissions: new Set<string>(),
+      facilityPermissions: new Map<string, ReadonlySet<string>>([
+        [facilityBId, new Set(['issuance.receive', 'request.read'])],
       ]),
     };
   }
@@ -204,7 +219,11 @@ describeIf('Issuance and fulfillment (real PostgreSQL)', () => {
     for (let index = 0; index < quantity; index += 1) {
       units.push(await createUnit());
     }
-    const reservation = await reserve(request.id, request.lines[0]!.id, units.map((unit) => unit.id));
+    const reservation = await reserve(
+      request.id,
+      request.lines[0]!.id,
+      units.map((unit) => unit.id),
+    );
     const items = await prisma.reservationItem.findMany({
       where: { reservationId: reservation.id, isActive: true },
       orderBy: { id: 'asc' },
@@ -301,6 +320,7 @@ describeIf('Issuance and fulfillment (real PostgreSQL)', () => {
     try {
       await prisma.auditEvent.deleteMany({ where: { facilityId: { in: facilityIds } } });
       await prisma.inventoryMovement.deleteMany({ where: { facilityId: { in: facilityIds } } });
+      await prisma.issuanceReceipt.deleteMany({ where: { facilityId: { in: facilityIds } } });
       await prisma.issuanceItem.deleteMany({
         where: { issuance: { facilityId: { in: facilityIds } } },
       });
@@ -340,7 +360,10 @@ describeIf('Issuance and fulfillment (real PostgreSQL)', () => {
     const created = await issuance.create(
       adminActor(),
       request.id,
-      { items: items.map((item) => ({ reservationItemId: item.id })) },
+      {
+        destinationFacilityId: facilityBId,
+        items: items.map((item) => ({ reservationItemId: item.id })),
+      },
       ctx('create-happy'),
     );
     expect(created.idempotent).toBe(false);
@@ -406,10 +429,14 @@ describeIf('Issuance and fulfillment (real PostgreSQL)', () => {
     const first = await issuance.create(
       adminActor(),
       request.id,
-      { items: [{ reservationItemId: items[0]!.id }] },
+      { destinationFacilityId: facilityBId, items: [{ reservationItemId: items[0]!.id }] },
       ctx('partial-1'),
     );
-    await issuance.confirm(adminActor(), (first.issuance as { id: string }).id, ctx('partial-1-confirm'));
+    await issuance.confirm(
+      adminActor(),
+      (first.issuance as { id: string }).id,
+      ctx('partial-1-confirm'),
+    );
 
     const midRequest = await prisma.bloodRequest.findUnique({
       where: { id: request.id },
@@ -422,10 +449,14 @@ describeIf('Issuance and fulfillment (real PostgreSQL)', () => {
     const second = await issuance.create(
       adminActor(),
       request.id,
-      { items: [{ reservationItemId: items[1]!.id }] },
+      { destinationFacilityId: facilityBId, items: [{ reservationItemId: items[1]!.id }] },
       ctx('partial-2'),
     );
-    await issuance.confirm(adminActor(), (second.issuance as { id: string }).id, ctx('partial-2-confirm'));
+    await issuance.confirm(
+      adminActor(),
+      (second.issuance as { id: string }).id,
+      ctx('partial-2-confirm'),
+    );
 
     const finalRequest = await prisma.bloodRequest.findUnique({
       where: { id: request.id },
@@ -444,7 +475,7 @@ describeIf('Issuance and fulfillment (real PostgreSQL)', () => {
       issuance.create(
         adminActor(),
         request.id,
-        { items: [{ reservationItemId: items[0]!.id }] },
+        { destinationFacilityId: facilityBId, items: [{ reservationItemId: items[0]!.id }] },
         ctx('inactive'),
       ),
     ).rejects.toMatchObject({
@@ -455,7 +486,7 @@ describeIf('Issuance and fulfillment (real PostgreSQL)', () => {
       issuance.create(
         adminActor(),
         request.id,
-        { items: [{ reservationItemId: randomUUID() }] },
+        { destinationFacilityId: facilityBId, items: [{ reservationItemId: randomUUID() }] },
         ctx('missing'),
       ),
     ).rejects.toMatchObject({
@@ -473,7 +504,10 @@ describeIf('Issuance and fulfillment (real PostgreSQL)', () => {
       issuance.create(
         adminActor(),
         expiredCase.request.id,
-        { items: [{ reservationItemId: expiredCase.items[0]!.id }] },
+        {
+          destinationFacilityId: facilityBId,
+          items: [{ reservationItemId: expiredCase.items[0]!.id }],
+        },
         ctx('expired'),
       ),
     ).rejects.toMatchObject({
@@ -490,7 +524,10 @@ describeIf('Issuance and fulfillment (real PostgreSQL)', () => {
         issuance.create(
           adminActor(),
           unsafeCase.request.id,
-          { items: [{ reservationItemId: unsafeCase.items[0]!.id }] },
+          {
+            destinationFacilityId: facilityBId,
+            items: [{ reservationItemId: unsafeCase.items[0]!.id }],
+          },
           ctx(`unsafe-${state}`),
         ),
       ).rejects.toMatchObject({
@@ -511,7 +548,7 @@ describeIf('Issuance and fulfillment (real PostgreSQL)', () => {
       issuance.create(
         facilityActor(),
         facilityBRequest.id,
-        { items: [{ reservationItemId: randomUUID() }] },
+        { destinationFacilityId: facilityBId, items: [{ reservationItemId: randomUUID() }] },
         ctx('masked'),
       ),
     ).rejects.toMatchObject({
@@ -527,7 +564,10 @@ describeIf('Issuance and fulfillment (real PostgreSQL)', () => {
       issuance.create(
         adminActor(),
         tampered.request.id,
-        { items: [{ reservationItemId: tampered.items[0]!.id }] },
+        {
+          destinationFacilityId: facilityBId,
+          items: [{ reservationItemId: tampered.items[0]!.id }],
+        },
         ctx('tampered-facility'),
       ),
     ).rejects.toMatchObject({
@@ -538,7 +578,10 @@ describeIf('Issuance and fulfillment (real PostgreSQL)', () => {
       issuance.create(
         noPermissionActor(),
         tampered.request.id,
-        { items: [{ reservationItemId: tampered.items[0]!.id }] },
+        {
+          destinationFacilityId: facilityBId,
+          items: [{ reservationItemId: tampered.items[0]!.id }],
+        },
         ctx('no-permission'),
       ),
     ).rejects.toMatchObject({
@@ -553,7 +596,7 @@ describeIf('Issuance and fulfillment (real PostgreSQL)', () => {
     const created = await issuance.create(
       adminActor(),
       request.id,
-      { items: [{ reservationItemId: items[0]!.id }] },
+      { destinationFacilityId: facilityBId, items: [{ reservationItemId: items[0]!.id }] },
       ctx('dup-1'),
     );
 
@@ -561,21 +604,25 @@ describeIf('Issuance and fulfillment (real PostgreSQL)', () => {
       issuance.create(
         adminActor(),
         request.id,
-        { items: [{ reservationItemId: items[0]!.id }] },
+        { destinationFacilityId: facilityBId, items: [{ reservationItemId: items[0]!.id }] },
         ctx('dup-2'),
       ),
     ).rejects.toMatchObject({
       response: expect.objectContaining({ code: 'DOUBLE_ISSUANCE' }),
     });
 
-    await issuance.confirm(adminActor(), (created.issuance as { id: string }).id, ctx('dup-confirm'));
+    await issuance.confirm(
+      adminActor(),
+      (created.issuance as { id: string }).id,
+      ctx('dup-confirm'),
+    );
 
     // After confirmation the reservation claim is consumed; re-issuance is refused.
     await expect(
       issuance.create(
         adminActor(),
         request.id,
-        { items: [{ reservationItemId: items[0]!.id }] },
+        { destinationFacilityId: facilityBId, items: [{ reservationItemId: items[0]!.id }] },
         ctx('dup-3'),
       ),
     ).rejects.toMatchObject({
@@ -599,7 +646,10 @@ describeIf('Issuance and fulfillment (real PostgreSQL)', () => {
       issuance.create(
         adminActor(),
         request.id,
-        { items: [{ reservationItemId: items[0]!.id }, { reservationItemId: extraItem.id }] },
+        {
+          destinationFacilityId: facilityBId,
+          items: [{ reservationItemId: items[0]!.id }, { reservationItemId: extraItem.id }],
+        },
         ctx('over-issue'),
       ),
     ).rejects.toMatchObject({
@@ -613,13 +663,21 @@ describeIf('Issuance and fulfillment (real PostgreSQL)', () => {
     const first = await issuance.create(
       adminActor(),
       request.id,
-      { items: [{ reservationItemId: items[0]!.id }], idempotencyKey: key },
+      {
+        destinationFacilityId: facilityBId,
+        items: [{ reservationItemId: items[0]!.id }],
+        idempotencyKey: key,
+      },
       ctx('idem-1'),
     );
     const second = await issuance.create(
       adminActor(),
       request.id,
-      { items: [{ reservationItemId: items[0]!.id }], idempotencyKey: key },
+      {
+        destinationFacilityId: facilityBId,
+        items: [{ reservationItemId: items[0]!.id }],
+        idempotencyKey: key,
+      },
       ctx('idem-2'),
     );
     expect(first.idempotent).toBe(false);
@@ -631,7 +689,11 @@ describeIf('Issuance and fulfillment (real PostgreSQL)', () => {
       issuance.create(
         adminActor(),
         other.request.id,
-        { items: [{ reservationItemId: other.items[0]!.id }], idempotencyKey: key },
+        {
+          destinationFacilityId: facilityBId,
+          items: [{ reservationItemId: other.items[0]!.id }],
+          idempotencyKey: key,
+        },
         ctx('idem-conflict'),
       ),
     ).rejects.toMatchObject({
@@ -646,13 +708,13 @@ describeIf('Issuance and fulfillment (real PostgreSQL)', () => {
       issuance.create(
         adminActor(),
         request.id,
-        { items: [{ reservationItemId: items[0]!.id }] },
+        { destinationFacilityId: facilityBId, items: [{ reservationItemId: items[0]!.id }] },
         ctx('race-create-a'),
       ),
       issuance.create(
         adminActor(),
         request.id,
-        { items: [{ reservationItemId: items[0]!.id }] },
+        { destinationFacilityId: facilityBId, items: [{ reservationItemId: items[0]!.id }] },
         ctx('race-create-b'),
       ),
     ]);
@@ -668,7 +730,7 @@ describeIf('Issuance and fulfillment (real PostgreSQL)', () => {
     const created = await issuance.create(
       adminActor(),
       request.id,
-      { items: [{ reservationItemId: items[0]!.id }] },
+      { destinationFacilityId: facilityBId, items: [{ reservationItemId: items[0]!.id }] },
       ctx('race-confirm-create'),
     );
     const id = (created.issuance as { id: string }).id;
@@ -683,7 +745,9 @@ describeIf('Issuance and fulfillment (real PostgreSQL)', () => {
     expect(
       await prisma.inventoryMovement.count({ where: { issuanceId: id, movementType: 'ISSUED' } }),
     ).toBe(1);
-    expect(await prisma.issuanceItem.count({ where: { issuanceId: id, issuedAt: { not: null } } })).toBe(1);
+    expect(
+      await prisma.issuanceItem.count({ where: { issuanceId: id, issuedAt: { not: null } } }),
+    ).toBe(1);
   });
 
   it('rolls back the whole confirmation when any unit is no longer eligible', async () => {
@@ -691,7 +755,10 @@ describeIf('Issuance and fulfillment (real PostgreSQL)', () => {
     const created = await issuance.create(
       adminActor(),
       request.id,
-      { items: items.map((item) => ({ reservationItemId: item.id })) },
+      {
+        destinationFacilityId: facilityBId,
+        items: items.map((item) => ({ reservationItemId: item.id })),
+      },
       ctx('rollback-create'),
     );
     const id = (created.issuance as { id: string }).id;
@@ -701,9 +768,11 @@ describeIf('Issuance and fulfillment (real PostgreSQL)', () => {
       data: { state: UnitState.QUARANTINED },
     });
 
-    await expect(issuance.confirm(adminActor(), id, ctx('rollback-confirm'))).rejects.toMatchObject({
-      response: expect.objectContaining({ code: 'UNIT_NOT_ALLOCATABLE' }),
-    });
+    await expect(issuance.confirm(adminActor(), id, ctx('rollback-confirm'))).rejects.toMatchObject(
+      {
+        response: expect.objectContaining({ code: 'UNIT_NOT_ALLOCATABLE' }),
+      },
+    );
 
     const after = await prisma.bloodComponentUnit.findMany({
       where: { id: { in: units.map((unit) => unit.id) } },
@@ -722,12 +791,17 @@ describeIf('Issuance and fulfillment (real PostgreSQL)', () => {
     const created = await issuance.create(
       adminActor(),
       request.id,
-      { items: [{ reservationItemId: items[0]!.id }] },
+      { destinationFacilityId: facilityBId, items: [{ reservationItemId: items[0]!.id }] },
       ctx('cancel-create'),
     );
     const id = (created.issuance as { id: string }).id;
 
-    const cancelled = await issuance.cancel(adminActor(), id, 'operator cancelled before dispatch', ctx('cancel'));
+    const cancelled = await issuance.cancel(
+      adminActor(),
+      id,
+      'operator cancelled before dispatch',
+      ctx('cancel'),
+    );
     expect(cancelled.idempotent).toBe(false);
 
     const unitAfterCancel = await prisma.bloodComponentUnit.findUnique({
@@ -747,13 +821,15 @@ describeIf('Issuance and fulfillment (real PostgreSQL)', () => {
     const retry = await issuance.create(
       adminActor(),
       request.id,
-      { items: [{ reservationItemId: items[0]!.id }] },
+      { destinationFacilityId: facilityBId, items: [{ reservationItemId: items[0]!.id }] },
       ctx('cancel-retry'),
     );
     const retryId = (retry.issuance as { id: string }).id;
     await issuance.confirm(adminActor(), retryId, ctx('cancel-retry-confirm'));
 
-    await expect(issuance.cancel(adminActor(), retryId, 'too late', ctx('cancel-confirmed'))).rejects.toMatchObject({
+    await expect(
+      issuance.cancel(adminActor(), retryId, 'too late', ctx('cancel-confirmed')),
+    ).rejects.toMatchObject({
       response: expect.objectContaining({ code: 'ISSUANCE_NOT_CANCELLABLE' }),
     });
     const issuedUnit = await prisma.bloodComponentUnit.findUnique({
@@ -774,7 +850,7 @@ describeIf('Issuance and fulfillment (real PostgreSQL)', () => {
     const created = await issuance.create(
       adminActor(),
       request.id,
-      { items: [{ reservationItemId: items[0]!.id }] },
+      { destinationFacilityId: facilityBId, items: [{ reservationItemId: items[0]!.id }] },
       ctx('confirmed-reservation'),
     );
     const confirmed = await issuance.confirm(
@@ -785,34 +861,300 @@ describeIf('Issuance and fulfillment (real PostgreSQL)', () => {
     expect(confirmed.idempotent).toBe(false);
   });
 
+  it('receives a confirmed issuance at the destination with immutable movements and idempotency', async () => {
+    const { request, units, items } = await reserveNew(2);
+    const key = `receive-${randomUUID()}`;
+    const created = await issuance.create(
+      adminActor(),
+      request.id,
+      {
+        destinationFacilityId: facilityBId,
+        destinationReference: 'COURIER-1',
+        items: items.map((item) => ({ reservationItemId: item.id })),
+      },
+      ctx('receive-create'),
+    );
+    const id = (created.issuance as { id: string }).id;
+    await issuance.confirm(adminActor(), id, ctx('receive-confirm'));
+
+    const requestBeforeReceipt = await prisma.bloodRequest.findUnique({
+      where: { id: request.id },
+      include: { lines: true },
+    });
+
+    const received = await issuance.receive(
+      destinationActor(),
+      id,
+      { receiptReference: 'RECEIPT-1', idempotencyKey: key },
+      ctx('receive-destination'),
+    );
+    expect(received.idempotent).toBe(false);
+    const receivedView = received.issuance as {
+      id: string;
+      status: string;
+      receivedAt: Date | null;
+      handoffAt: Date | null;
+    };
+    expect(receivedView.status).toBe('RECEIVED_BY_DESTINATION');
+    expect(receivedView.receivedAt).toBeTruthy();
+    expect(receivedView.handoffAt).toBeTruthy();
+
+    const unitsAfter = await prisma.bloodComponentUnit.findMany({
+      where: { id: { in: units.map((unit) => unit.id) } },
+      include: { movements: true },
+    });
+    expect(unitsAfter.every((unit) => unit.state === UnitState.RECEIVED_BY_DESTINATION)).toBe(true);
+    expect(unitsAfter.every((unit) => unit.facilityId === facilityBId)).toBe(true);
+    expect(unitsAfter.every((unit) => unit.receivedAt !== null)).toBe(true);
+    expect(
+      unitsAfter.every((unit) =>
+        unit.movements.some((movement) => movement.movementType === 'ISSUANCE_RECEIVED'),
+      ),
+    ).toBe(true);
+
+    const receipt = await prisma.issuanceReceipt.findUnique({ where: { issuanceId: id } });
+    expect(receipt?.facilityId).toBe(facilityBId);
+    expect(receipt?.receiptReference).toBe('RECEIPT-1');
+    expect(receipt?.idempotencyKey).toBe(key);
+
+    expect(
+      await prisma.inventoryMovement.count({
+        where: { issuanceId: id, movementType: 'ISSUANCE_RECEIVED' },
+      }),
+    ).toBe(2);
+    expect(
+      await prisma.inventoryMovement.findMany({
+        where: { issuanceId: id, movementType: 'ISSUANCE_RECEIVED' },
+      }),
+    ).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          fromState: UnitState.ISSUED,
+          toState: UnitState.RECEIVED_BY_DESTINATION,
+          fromFacilityId: facilityAId,
+          toFacilityId: facilityBId,
+        }),
+      ]),
+    );
+
+    const requestAfter = await prisma.bloodRequest.findUnique({
+      where: { id: request.id },
+      include: { lines: true },
+    });
+    expect(requestAfter?.status).toBe(requestBeforeReceipt?.status);
+    expect(requestAfter?.lines[0]?.quantityIssued).toBe(
+      requestBeforeReceipt?.lines[0]?.quantityIssued,
+    );
+
+    expect(
+      await prisma.auditEvent.count({
+        where: { facilityId: facilityBId, action: 'issuance.received', targetId: id },
+      }),
+    ).toBe(1);
+
+    const retry = await issuance.receive(
+      destinationActor(),
+      id,
+      { receiptReference: 'RECEIPT-1', idempotencyKey: key },
+      ctx('receive-retry'),
+    );
+    expect(retry.idempotent).toBe(true);
+    expect(
+      await prisma.inventoryMovement.count({
+        where: { issuanceId: id, movementType: 'ISSUANCE_RECEIVED' },
+      }),
+    ).toBe(2);
+  });
+
+  it('masks out-of-scope receipt attempts and rejects key reuse across issuances', async () => {
+    const firstCase = await reserveNew(1);
+    const first = await issuance.create(
+      adminActor(),
+      firstCase.request.id,
+      {
+        destinationFacilityId: facilityBId,
+        items: [{ reservationItemId: firstCase.items[0]!.id }],
+      },
+      ctx('receive-scope-create-1'),
+    );
+    const firstId = (first.issuance as { id: string }).id;
+    await issuance.confirm(adminActor(), firstId, ctx('receive-scope-confirm-1'));
+
+    await expect(
+      issuance.receive(facilityActor(), firstId, {}, ctx('receive-wrong-facility')),
+    ).rejects.toMatchObject({ response: expect.objectContaining({ code: 'ISSUANCE_NOT_FOUND' }) });
+    await expect(
+      issuance.receive(noPermissionActor(), firstId, {}, ctx('receive-no-permission')),
+    ).rejects.toMatchObject({ response: expect.objectContaining({ code: 'ISSUANCE_NOT_FOUND' }) });
+
+    const sharedKey = `receive-shared-${randomUUID()}`;
+    await issuance.receive(
+      destinationActor(),
+      firstId,
+      { idempotencyKey: sharedKey },
+      ctx('receive-scope-1'),
+    );
+
+    const secondCase = await reserveNew(1);
+    const second = await issuance.create(
+      adminActor(),
+      secondCase.request.id,
+      {
+        destinationFacilityId: facilityBId,
+        items: [{ reservationItemId: secondCase.items[0]!.id }],
+      },
+      ctx('receive-scope-create-2'),
+    );
+    const secondId = (second.issuance as { id: string }).id;
+    await issuance.confirm(adminActor(), secondId, ctx('receive-scope-confirm-2'));
+    await expect(
+      issuance.receive(
+        destinationActor(),
+        secondId,
+        { idempotencyKey: sharedKey },
+        ctx('receive-key-conflict'),
+      ),
+    ).rejects.toMatchObject({
+      response: expect.objectContaining({ code: 'IDEMPOTENCY_KEY_CONFLICT' }),
+    });
+    expect(await prisma.issuanceReceipt.count({ where: { issuanceId: secondId } })).toBe(0);
+  });
+
+  it('allows only one effective receipt when concurrent destination confirmations race', async () => {
+    const raceCase = await reserveNew(1);
+    const created = await issuance.create(
+      adminActor(),
+      raceCase.request.id,
+      { destinationFacilityId: facilityBId, items: [{ reservationItemId: raceCase.items[0]!.id }] },
+      ctx('receive-race-create'),
+    );
+    const id = (created.issuance as { id: string }).id;
+    await issuance.confirm(adminActor(), id, ctx('receive-race-confirm'));
+
+    const [a, b] = await Promise.allSettled([
+      issuance.receive(
+        destinationActor(),
+        id,
+        { receiptReference: 'RACE-A' },
+        ctx('receive-race-a'),
+      ),
+      issuance.receive(
+        destinationActor(),
+        id,
+        { receiptReference: 'RACE-B' },
+        ctx('receive-race-b'),
+      ),
+    ]);
+    expect(a.status).toBe('fulfilled');
+    expect(b.status).toBe('fulfilled');
+    const nonIdempotent = [a, b].filter(
+      (result): result is PromiseFulfilledResult<{ issuance: unknown; idempotent: boolean }> =>
+        result.status === 'fulfilled' && result.value.idempotent === false,
+    );
+    expect(nonIdempotent).toHaveLength(1);
+    expect(await prisma.issuanceReceipt.count({ where: { issuanceId: id } })).toBe(1);
+    expect(
+      await prisma.inventoryMovement.count({
+        where: { issuanceId: id, movementType: 'ISSUANCE_RECEIVED' },
+      }),
+    ).toBe(1);
+  });
+
+  it('rolls back receipt when any issued unit changed state and never reopens the issuance', async () => {
+    const rollbackCase = await reserveNew(2);
+    const created = await issuance.create(
+      adminActor(),
+      rollbackCase.request.id,
+      {
+        destinationFacilityId: facilityBId,
+        items: rollbackCase.items.map((item) => ({ reservationItemId: item.id })),
+      },
+      ctx('receive-rollback-create'),
+    );
+    const id = (created.issuance as { id: string }).id;
+    await issuance.confirm(adminActor(), id, ctx('receive-rollback-confirm'));
+    await prisma.bloodComponentUnit.update({
+      where: { id: rollbackCase.units[1]!.id },
+      data: { state: UnitState.QUARANTINED },
+    });
+
+    await expect(
+      issuance.receive(destinationActor(), id, {}, ctx('receive-rollback')),
+    ).rejects.toMatchObject({
+      response: expect.objectContaining({ code: 'ISSUANCE_UNIT_NOT_ISSUED' }),
+    });
+
+    const after = await prisma.bloodComponentUnit.findMany({
+      where: { id: { in: rollbackCase.units.map((unit) => unit.id) } },
+    });
+    expect(after.find((unit) => unit.id === rollbackCase.units[0]!.id)?.state).toBe(
+      UnitState.ISSUED,
+    );
+    expect(after.find((unit) => unit.id === rollbackCase.units[1]!.id)?.state).toBe(
+      UnitState.QUARANTINED,
+    );
+    expect(await prisma.issuanceReceipt.count({ where: { issuanceId: id } })).toBe(0);
+    expect(
+      await prisma.inventoryMovement.count({
+        where: { issuanceId: id, movementType: 'ISSUANCE_RECEIVED' },
+      }),
+    ).toBe(0);
+    expect((await prisma.issuance.findUnique({ where: { id } }))?.status).toBe('CONFIRMED');
+  });
+
+  it('refuses receipt before confirmation and after cancellation', async () => {
+    const stagedCase = await reserveNew(1);
+    const staged = await issuance.create(
+      adminActor(),
+      stagedCase.request.id,
+      {
+        destinationFacilityId: facilityBId,
+        items: [{ reservationItemId: stagedCase.items[0]!.id }],
+      },
+      ctx('receive-staged'),
+    );
+    const stagedId = (staged.issuance as { id: string }).id;
+    await expect(
+      issuance.receive(destinationActor(), stagedId, {}, ctx('receive-staged-attempt')),
+    ).rejects.toMatchObject({
+      response: expect.objectContaining({ code: 'ISSUANCE_NOT_RECEIVABLE' }),
+    });
+    await issuance.cancel(adminActor(), stagedId, 'test cancellation', ctx('receive-cancel'));
+    await expect(
+      issuance.receive(destinationActor(), stagedId, {}, ctx('receive-cancelled-attempt')),
+    ).rejects.toMatchObject({
+      response: expect.objectContaining({ code: 'ISSUANCE_NOT_RECEIVABLE' }),
+    });
+  });
+
   it('does not bypass safety for EMERGENCY requests', async () => {
     const emergencyRequest = await createRequest(1, { urgency: RequestUrgency.EMERGENCY });
     const eligibleUnit = await createUnit();
-    const reservation = await reserve(
-      emergencyRequest.id,
-      emergencyRequest.lines[0]!.id,
-      [eligibleUnit.id],
-    );
+    const reservation = await reserve(emergencyRequest.id, emergencyRequest.lines[0]!.id, [
+      eligibleUnit.id,
+    ]);
     const items = await prisma.reservationItem.findMany({
       where: { reservationId: reservation.id, isActive: true },
     });
     const created = await issuance.create(
       adminActor(),
       emergencyRequest.id,
-      { items: [{ reservationItemId: items[0]!.id }] },
+      { destinationFacilityId: facilityBId, items: [{ reservationItemId: items[0]!.id }] },
       ctx('emergency-happy'),
     );
-    await issuance.confirm(adminActor(), (created.issuance as { id: string }).id, ctx('emergency-confirm'));
+    await issuance.confirm(
+      adminActor(),
+      (created.issuance as { id: string }).id,
+      ctx('emergency-confirm'),
+    );
     const unit = await prisma.bloodComponentUnit.findUnique({ where: { id: eligibleUnit.id } });
     expect(unit?.state).toBe(UnitState.ISSUED);
 
     const unsafeEmergency = await createRequest(1, { urgency: RequestUrgency.CRITICAL });
     const unsafeUnit = await createUnit();
-    const unsafeReservation = await reserve(
-      unsafeEmergency.id,
-      unsafeEmergency.lines[0]!.id,
-      [unsafeUnit.id],
-    );
+    const unsafeReservation = await reserve(unsafeEmergency.id, unsafeEmergency.lines[0]!.id, [
+      unsafeUnit.id,
+    ]);
     const unsafeItems = await prisma.reservationItem.findMany({
       where: { reservationId: unsafeReservation.id, isActive: true },
     });
@@ -824,7 +1166,7 @@ describeIf('Issuance and fulfillment (real PostgreSQL)', () => {
       issuance.create(
         adminActor(),
         unsafeEmergency.id,
-        { items: [{ reservationItemId: unsafeItems[0]!.id }] },
+        { destinationFacilityId: facilityBId, items: [{ reservationItemId: unsafeItems[0]!.id }] },
         ctx('emergency-unsafe'),
       ),
     ).rejects.toMatchObject({

@@ -62,8 +62,12 @@ describe('policy engine', () => {
   it('evaluatePermissions supports allOf (default) and anyOf', () => {
     const a = actor([], { 'facility-1': ['inventory.read', 'inventory.search'] });
     const atFacility = (p: string) => canAtFacility(a, 'facility-1', p);
-    expect(evaluatePermissions(['inventory.read', 'inventory.search'], atFacility, false)).toBe(true);
-    expect(evaluatePermissions(['inventory.read', 'donation.screen'], atFacility, false)).toBe(false);
+    expect(evaluatePermissions(['inventory.read', 'inventory.search'], atFacility, false)).toBe(
+      true,
+    );
+    expect(evaluatePermissions(['inventory.read', 'donation.screen'], atFacility, false)).toBe(
+      false,
+    );
     expect(evaluatePermissions(['inventory.read', 'donation.screen'], atFacility, true)).toBe(true);
     expect(evaluatePermissions([], atFacility, false)).toBe(true);
   });

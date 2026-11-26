@@ -35,14 +35,12 @@ export function RequirePermission(
 export const RequireGlobal = (
   permissions: string | readonly string[],
   anyOf = false,
-): MethodDecorator & ClassDecorator =>
-  RequirePermission(permissions, { scope: 'global', anyOf });
+): MethodDecorator & ClassDecorator => RequirePermission(permissions, { scope: 'global', anyOf });
 
 export const RequireAnywhere = (
   permissions: string | readonly string[],
   anyOf = false,
-): MethodDecorator & ClassDecorator =>
-  RequirePermission(permissions, { scope: 'anywhere', anyOf });
+): MethodDecorator & ClassDecorator => RequirePermission(permissions, { scope: 'anywhere', anyOf });
 
 export const RequireFacilityScope = (
   permissions: string | readonly string[],

@@ -900,6 +900,7 @@ describe('Analytics and reporting (e2e)', () => {
       expect(res.body.data.issuances.byStatus).toEqual({
         created: 0,
         confirmed: 1,
+        receivedByDestination: 0,
         cancelled: 1,
       });
       expect(res.body.data.issuances.duplicateUnitReferences).toBe(0);

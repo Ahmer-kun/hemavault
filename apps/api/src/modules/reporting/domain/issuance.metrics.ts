@@ -3,10 +3,16 @@
  *
  * Sources: `Issuance.status` and `IssuanceItem.unitId`. Unit counts are
  * de-duplicated so a repeated item reference cannot inflate fulfillment.
- * `IssuanceStatus` has exactly CREATED, CONFIRMED, and CANCELLED.
+ * `IssuanceStatus` has CREATED, CONFIRMED, RECEIVED_BY_DESTINATION, and CANCELLED.
+ * Received issuances remain counted as confirmed units (ADR-059).
  */
 
-export const ISSUANCE_STATUS_KEYS = ['created', 'confirmed', 'cancelled'] as const;
+export const ISSUANCE_STATUS_KEYS = [
+  'created',
+  'confirmed',
+  'receivedByDestination',
+  'cancelled',
+] as const;
 
 export type IssuanceStatusKey = (typeof ISSUANCE_STATUS_KEYS)[number];
 
@@ -36,6 +42,7 @@ export interface IssuanceRow {
 const STATUS_TO_KEY: Record<string, IssuanceStatusKey> = {
   CREATED: 'created',
   CONFIRMED: 'confirmed',
+  RECEIVED_BY_DESTINATION: 'receivedByDestination',
   CANCELLED: 'cancelled',
 };
 
@@ -62,7 +69,7 @@ export function buildIssuanceMetrics(counts: IssuanceMetricCounts): IssuanceMetr
     byStatus[key] = value;
   }
   const totalIssuances = Object.values(byStatus).reduce((sum, value) => sum + value, 0);
-  const confirmed = byStatus.confirmed ?? 0;
+  const confirmed = (byStatus.confirmed ?? 0) + (byStatus.receivedByDestination ?? 0);
 
   return {
     totalIssuances,
@@ -91,7 +98,7 @@ export function computeIssuanceMetrics(issuances: readonly IssuanceRow[]): Issua
       if (!item.unitId) {
         continue;
       }
-      if (issuance.status === 'CONFIRMED') {
+      if (issuance.status === 'CONFIRMED' || issuance.status === 'RECEIVED_BY_DESTINATION') {
         confirmedItemRows += 1;
         confirmedUnits.add(item.unitId);
       } else if (issuance.status === 'CANCELLED') {

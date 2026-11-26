@@ -63,7 +63,11 @@ export class RbacRepository {
       facilityId: string;
       status: MembershipStatus;
       roleCode: string;
-      facility: { code: string; name: string; organization: { id: string; name: string; code: string } };
+      facility: {
+        code: string;
+        name: string;
+        organization: { id: string; name: string; code: string };
+      };
     }[]
   > {
     const rows = await this.prisma.facilityMembership.findMany({
